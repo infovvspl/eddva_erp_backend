@@ -6,14 +6,15 @@ ENV PUPPETEER_SKIP_DOWNLOAD=1
 RUN apt-get update && apt-get install -y --no-install-recommends openssl ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
-COPY package.json package-lock.json ./
-RUN npm ci --ignore-scripts
+RUN corepack enable
+COPY package.json pnpm-lock.yaml ./
+RUN pnpm install --frozen-lockfile --ignore-scripts
 
 COPY prisma ./prisma
-RUN npx prisma generate
+RUN pnpm exec prisma generate
 
 COPY . .
-RUN npm run build
+RUN pnpm run build
 
 # ── Stage 2: Production deps + generated Prisma client ───────────────────────
 FROM node:20-bookworm-slim AS deps
@@ -21,12 +22,13 @@ WORKDIR /app
 ENV PUPPETEER_SKIP_DOWNLOAD=1
 RUN apt-get update && apt-get install -y --no-install-recommends openssl ca-certificates \
     && rm -rf /var/lib/apt/lists/*
-COPY package.json package-lock.json ./
-RUN npm ci --omit=dev --ignore-scripts && npm cache clean --force
+RUN corepack enable
+COPY package.json pnpm-lock.yaml ./
+RUN pnpm install --frozen-lockfile --prod --ignore-scripts
 # prisma CLI is a devDependency but is needed at runtime for `migrate deploy`.
 COPY prisma ./prisma
-RUN npm install --no-save --ignore-scripts "prisma@$(node -p "require('./package.json').devDependencies.prisma.replace(/^[^0-9]*/,'')")" \
-    && npx prisma generate
+RUN pnpm add --ignore-scripts "prisma@$(node -p "require('./package.json').devDependencies.prisma.replace(/^[^0-9]*/,'')")" \
+    && pnpm exec prisma generate
 
 # ── Stage 3: Runtime ─────────────────────────────────────────────────────────
 FROM node:20-bookworm-slim AS production
