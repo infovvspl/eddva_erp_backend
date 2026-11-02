@@ -7,6 +7,7 @@ import { JwtStrategy } from './strategies/jwt.strategy';
 import { requireEnv } from '../common/utils/module-secret.util';
 import { PlatformLinkController } from './platform/platform-link.controller';
 import { PlatformInstitutesController } from './platform/platform-institutes.controller';
+import { PlatformFeesController } from './platform/platform-fees.controller';
 
 @Module({
   imports: [
@@ -18,7 +19,7 @@ import { PlatformInstitutesController } from './platform/platform-institutes.con
       }),
     }),
   ],
-  controllers: [AuthController, PlatformLinkController, PlatformInstitutesController],
+  controllers: [AuthController, PlatformLinkController, PlatformInstitutesController, PlatformFeesController],
   providers: [AuthService, JwtStrategy],
   exports: [AuthService, JwtStrategy, PassportModule, JwtModule],
 })
