@@ -79,17 +79,19 @@ export class PlatformFeesController {
     };
   }
 
-  /** Every unpaid term, overdue first, a page at a time. */
+  /** Every unpaid term, overdue first, a page at a time. `overdue=1` keeps only those past their due date (the fee follow-ups). */
   @Get('pending')
-  async pending(@Param('instituteId') instituteId: string, @Query() q: { page?: string; limit?: string }) {
+  async pending(@Param('instituteId') instituteId: string, @Query() q: { page?: string; limit?: string; overdue?: string }) {
     const { limit, offset } = page(q);
+    // Every unpaid term, or (overdue=1) only those already past their due date.
+    const showAll = q.overdue !== '1';
     const owed = this.owed(instituteId);
     const [[count], items] = await Promise.all([
-      this.prisma.$queryRaw<any[]>`WITH owed AS (${owed}) SELECT COUNT(*)::int AS total FROM owed WHERE amount - paid > 0`,
+      this.prisma.$queryRaw<any[]>`WITH owed AS (${owed}) SELECT COUNT(*)::int AS total FROM owed WHERE amount - paid > 0 AND (${showAll}::boolean OR due_date < CURRENT_DATE)`,
       this.prisma.$queryRaw<any[]>`
         WITH owed AS (${owed})
         SELECT student_id, structure_id, student_name, class_name, term_name, amount::float8 AS amount, paid::float8 AS paid, to_char(due_date, 'YYYY-MM-DD') AS due_date, (due_date < CURRENT_DATE) AS overdue
-          FROM owed WHERE amount - paid > 0 ORDER BY (due_date < CURRENT_DATE) DESC, due_date ASC, student_name LIMIT ${limit} OFFSET ${offset}`,
+          FROM owed WHERE amount - paid > 0 AND (${showAll}::boolean OR due_date < CURRENT_DATE) ORDER BY (due_date < CURRENT_DATE) DESC, due_date ASC, student_name LIMIT ${limit} OFFSET ${offset}`,
     ]);
     return {
       total: num(count?.total),
