@@ -11,7 +11,7 @@ import type { StaffRequest } from './staff-request';
 export class StaffJwtGuard implements CanActivate {
   constructor(private readonly authService: StaffAuthService) {}
 
-  canActivate(context: ExecutionContext): boolean {
+  async canActivate(context: ExecutionContext): Promise<boolean> {
     const req = context.switchToHttp().getRequest<StaffRequest>();
     const authHeader = req.headers.authorization;
 
@@ -28,7 +28,7 @@ export class StaffJwtGuard implements CanActivate {
       );
     }
 
-    req.staffUser = this.authService.verifyStaffToken(token);
+    req.staffUser = await this.authService.authenticate(token);
     return true;
   }
 }

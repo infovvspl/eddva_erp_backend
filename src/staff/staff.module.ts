@@ -9,6 +9,8 @@ import { StaffNumberingService } from './common/staff-numbering.service';
 import { DepartmentsController } from './departments/departments.controller';
 import { DepartmentsService } from './departments/departments.service';
 
+import { StaffTeachersController } from './teachers/staff-teachers.controller';
+import { StaffTeachersService } from './teachers/staff-teachers.service';
 import { StaffMembersController } from './directory/staff-members.controller';
 import { StaffMembersService } from './directory/staff-members.service';
 
@@ -53,6 +55,7 @@ import { StaffSelfServiceGuard } from './self-service/staff-self-service.guard';
   controllers: [
     DepartmentsController,
     StaffMembersController,
+    StaffTeachersController,
     LeaveTypesController,
     LeaveBalancesController,
     LeaveApplicationsController,
@@ -68,6 +71,7 @@ import { StaffSelfServiceGuard } from './self-service/staff-self-service.guard';
     StaffNumberingService,
     DepartmentsService,
     StaffMembersService,
+    StaffTeachersService,
     LeaveTypesService,
     LeaveBalancesService,
     LeaveApplicationsService,
