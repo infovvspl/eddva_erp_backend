@@ -98,4 +98,35 @@ export class PlatformFeesController {
       items: items.map((r) => ({ id: `${r.student_id}-${r.structure_id}`, studentName: r.student_name, className: r.class_name, term: r.term_name, amount: num(r.amount), amountPaid: num(r.paid), dueDate: r.due_date, overdue: Boolean(r.overdue) })),
     };
   }
+
+  /** One student's fee statement (found by enrollment number): every term of their class with what was paid, and their payments. */
+  @Get('student')
+  async student(@Param('instituteId') instituteId: string, @Query('enrollment') enrollment?: string) {
+    if (!enrollment) return { found: false, terms: [], payments: [], totals: { amount: 0, paid: 0, balance: 0 } };
+    const [st] = await this.prisma.$queryRaw<any[]>`
+      SELECT s.student_id, s.name, c.name AS class_name, c.academic_year
+        FROM fee_students s JOIN fee_classes c ON c.class_id = s.class_id
+       WHERE s.institute_id = ${instituteId} AND s.enrollment_number = ${enrollment}`;
+    if (!st) return { found: false, terms: [], payments: [], totals: { amount: 0, paid: 0, balance: 0 } };
+    const [terms, payments] = await Promise.all([
+      this.prisma.$queryRaw<any[]>`
+        SELECT t.structure_id, t.term_name, t.amount::float8 AS amount, to_char(t.due_date, 'YYYY-MM-DD') AS due_date,
+               COALESCE((SELECT SUM(p.amount_paid) FROM fee_payments_classwise p WHERE p.student_id = ${st.student_id} AND p.structure_id = t.structure_id), 0)::float8 AS paid,
+               (t.due_date < CURRENT_DATE) AS past_due
+          FROM fee_students s JOIN fee_structures_classwise t ON t.class_id = s.class_id
+         WHERE s.student_id = ${st.student_id} ORDER BY t.due_date`,
+      this.prisma.$queryRaw<any[]>`
+        SELECT p.payment_id, t.term_name, p.amount_paid::float8 AS amount_paid, to_char(p.payment_date, 'YYYY-MM-DD') AS payment_date, p.payment_mode, p.receipt_number
+          FROM fee_payments_classwise p JOIN fee_structures_classwise t ON t.structure_id = p.structure_id
+         WHERE p.student_id = ${st.student_id} ORDER BY p.payment_date DESC, p.payment_id DESC LIMIT 50`,
+    ]);
+    const rows = terms.map((t) => ({ id: String(t.structure_id), term: t.term_name, amount: num(t.amount), paid: num(t.paid), dueDate: t.due_date, status: num(t.paid) >= num(t.amount) ? 'paid' : t.past_due ? 'overdue' : 'pending' }));
+    const amount = rows.reduce((n, r) => n + r.amount, 0);
+    const paid = rows.reduce((n, r) => n + Math.min(r.paid, r.amount), 0);
+    return {
+      found: true, className: st.class_name, academicYear: st.academic_year, terms: rows,
+      payments: payments.map((p) => ({ id: String(p.payment_id), term: p.term_name, amount: num(p.amount_paid), date: p.payment_date, mode: p.payment_mode, receipt: p.receipt_number })),
+      totals: { amount, paid, balance: Math.max(amount - paid, 0) },
+    };
+  }
 }

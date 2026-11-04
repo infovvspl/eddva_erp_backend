@@ -4,6 +4,8 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import * as jwt from 'jsonwebtoken';
+import { decodeProtectedHeader } from 'jose';
+import { PlatformTokenVerifier } from '../../auth/platform/platform-token.verifier';
 import * as bcrypt from 'bcrypt';
 import { PrismaService } from '../../prisma/prisma.service';
 import { INSTITUTE_ADMIN_ROLE_NAMES } from '../../common/auth/institute-admin-role-names';
@@ -49,6 +51,45 @@ export class AdmissionAuthService {
 
   private get admissionJwtSecret(): string {
     return requireModuleSecret('ADMISSION_JWT_SECRET');
+  }
+
+  private platformVerifier: PlatformTokenVerifier | null | undefined;
+
+  /**
+   * Who is calling, from either kind of token: an Admission token (this module's own login), or the platform session the
+   * new web uses (RS256, checked against the platform's keys, then mapped to the ERP user by its platform link, exactly
+   * as the core ERP does). The ERP user row, not the token, decides institute and role.
+   */
+  async authenticate(token: string): Promise<AdmissionPlatformUser> {
+    let alg: string | undefined;
+    try {
+      alg = decodeProtectedHeader(token).alg;
+    } catch {
+      throw new UnauthorizedException('Invalid or expired token');
+    }
+    if (alg !== 'RS256') return this.verifyAdmissionToken(token);
+
+    if (this.platformVerifier === undefined) this.platformVerifier = PlatformTokenVerifier.fromEnv();
+    if (!this.platformVerifier) throw new UnauthorizedException('Invalid or expired token');
+    let sub: string | undefined;
+    try {
+      sub = (await this.platformVerifier.verify(token)).payload.sub;
+    } catch {
+      throw new UnauthorizedException('Invalid or expired token');
+    }
+    const user = sub ? await this.prisma.user.findUnique({ where: { platformUserId: sub }, include: { role: true } }) : null;
+    if (!user || user.status !== 'ACTIVE' || !user.instituteId || !user.role || user.role.status !== 'ACTIVE') {
+      throw new UnauthorizedException('User account inactive or invalid.');
+    }
+    const user_role = user.role.roleName.toUpperCase();
+    return {
+      eddva_user_id: user.id,
+      institute_id: user.instituteId,
+      user_name: user.name,
+      user_email: user.email,
+      user_role,
+      is_institute_admin: this.isAdminRole(user_role),
+    };
   }
 
   private isAdminRole(role: string): boolean {

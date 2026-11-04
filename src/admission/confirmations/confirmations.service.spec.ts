@@ -29,6 +29,7 @@ describe('ConfirmationsService.confirm — the applicant→student boundary', ()
     admissionApplication: { updateMany: jest.fn() },
     admissionFeeStructure: { findUnique: jest.fn() },
     admissionPayment: { aggregate: jest.fn() },
+    admissionApplicant: { findUnique: jest.fn().mockResolvedValue(null) },
   };
   const prisma = {
     $transaction: jest.fn((fn: (t: typeof tx) => unknown) => fn(tx)),
@@ -43,6 +44,7 @@ describe('ConfirmationsService.confirm — the applicant→student boundary', ()
     numbering as never,
     audit as never,
     notifications as never,
+    { ensure: jest.fn() } as never,
   );
 
   const feePosition = (required: number, paid: number) => {
@@ -249,6 +251,7 @@ describe('ConfirmationsService.cancel / linkStudent', () => {
     lookup as never,
     {} as never,
     audit as never,
+    {} as never,
     {} as never,
   );
 

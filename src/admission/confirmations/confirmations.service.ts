@@ -14,6 +14,7 @@ import {
   buildMeta,
   parsePagination,
 } from '../common/pagination.util';
+import { AdmissionFeeStudentService } from '../students/admission-fee-student.service';
 import { AdmissionNotificationService } from '../notifications/admission-notification.service';
 import {
   CancelConfirmationDto,
@@ -44,6 +45,7 @@ export class ConfirmationsService {
     private readonly numbering: AdmissionNumberingService,
     private readonly audit: AdmissionAuditService,
     private readonly notifications: AdmissionNotificationService,
+    private readonly feeStudents: AdmissionFeeStudentService,
   ) {}
 
   /**
@@ -156,6 +158,19 @@ export class ConfirmationsService {
         ['offered'],
         'admitted',
       );
+      // Same as a direct admission: the student is placed in Student Fees, in their class's fee class.
+      const person = await tx.admissionApplicant.findUnique({ where: { applicant_id: created.application.applicant.applicant_id }, select: { profile: true } });
+      const profile = (person?.profile ?? null) as Record<string, string> | null;
+      await this.feeStudents.ensure(tx, {
+        instituteId: actor.institute_id,
+        programName: created.application.program.name,
+        academicYear: created.application.session.name,
+        name: created.application.applicant.name,
+        rollNo: profile?.rollNo ?? null,
+        guardianName: profile?.fatherName ?? null,
+        guardianContact: profile?.parentPhone ?? created.application.applicant.phone,
+        enrollmentNumber: created.enrollment_number,
+      });
       return created;
     });
 

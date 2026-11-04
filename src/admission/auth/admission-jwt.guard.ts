@@ -11,7 +11,7 @@ import type { AdmissionRequest } from './admission-request';
 export class AdmissionJwtGuard implements CanActivate {
   constructor(private readonly authService: AdmissionAuthService) {}
 
-  canActivate(context: ExecutionContext): boolean {
+  async canActivate(context: ExecutionContext): Promise<boolean> {
     const req = context.switchToHttp().getRequest<AdmissionRequest>();
     const authHeader = req.headers.authorization;
 
@@ -28,7 +28,7 @@ export class AdmissionJwtGuard implements CanActivate {
       );
     }
 
-    req.admissionUser = this.authService.verifyAdmissionToken(token);
+    req.admissionUser = await this.authService.authenticate(token);
     return true;
   }
 }

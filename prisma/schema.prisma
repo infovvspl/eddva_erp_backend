@@ -3920,6 +3920,8 @@ model AdmissionApplicant {
   guardian_name    String?
   guardian_contact String?
   photo_url        String?
+  /// The rest of the student form (parents, Aadhaar, blood group, previous school, section...), so an ERP-admitted student carries the same full profile as one added in the LMS.
+  profile          Json?
   created_by       String?
   created_at       DateTime         @default(now())
   updated_at       DateTime         @updatedAt
@@ -4268,6 +4270,9 @@ model AdmissionConfirmation {
   lms_sync_attempts   Int                         @default(0)
   lms_sync_error      String?
   lms_last_attempt_at DateTime?
+  /// An edit made in the ERP that the LMS has not received yet (and which uploaded documents are still to send).
+  lms_profile_dirty   Boolean                     @default(false)
+  lms_pending_docs    Json?
   created_at          DateTime                    @default(now())
   updated_at          DateTime                    @updatedAt
 
@@ -6182,12 +6187,15 @@ model FeeStudent {
   roll_no          String?
   guardian_name    String?
   guardian_contact String?
+  /// Set for students admitted through Admission: ties this fee record to the enrollment number (one per institute).
+  enrollment_number String?
   status           FeeStudentStatus @default(active)
   created_at       DateTime         @default(now())
   updated_at       DateTime         @updatedAt
 
   payments FeePayment[]
 
+  @@unique([institute_id, enrollment_number])
   @@index([institute_id, class_id])
   @@map("fee_students")
 }

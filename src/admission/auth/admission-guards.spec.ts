@@ -32,30 +32,30 @@ const ctx = (req: Record<string, unknown>): ExecutionContext =>
   }) as unknown as ExecutionContext;
 
 describe('AdmissionJwtGuard', () => {
-  const auth = { verifyAdmissionToken: jest.fn() };
+  const auth = { authenticate: jest.fn() };
   const guard = new AdmissionJwtGuard(auth as never);
 
   beforeEach(() => jest.clearAllMocks());
 
-  it('rejects a missing Authorization header', () => {
-    expect(() => guard.canActivate(ctx({ headers: {} }))).toThrow(
+  it('rejects a missing Authorization header', async () => {
+    await expect(guard.canActivate(ctx({ headers: {} }))).rejects.toThrow(
       UnauthorizedException,
     );
   });
 
-  it('rejects a non-Bearer scheme', () => {
-    expect(() =>
+  it('rejects a non-Bearer scheme', async () => {
+    await expect(
       guard.canActivate(ctx({ headers: { authorization: 'Basic abc' } })),
-    ).toThrow(UnauthorizedException);
+    ).rejects.toThrow(UnauthorizedException);
   });
 
-  it('attaches the verified user to the request', () => {
-    auth.verifyAdmissionToken.mockReturnValue(staff);
+  it('attaches the verified user to the request', async () => {
+    auth.authenticate.mockResolvedValue(staff);
     const req: Record<string, unknown> = {
       headers: { authorization: 'Bearer tok' },
     };
-    expect(guard.canActivate(ctx(req))).toBe(true);
-    expect(auth.verifyAdmissionToken).toHaveBeenCalledWith('tok');
+    expect(await guard.canActivate(ctx(req))).toBe(true);
+    expect(auth.authenticate).toHaveBeenCalledWith('tok');
     expect(req.admissionUser).toBe(staff);
   });
 });

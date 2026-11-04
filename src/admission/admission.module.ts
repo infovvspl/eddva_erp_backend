@@ -52,6 +52,11 @@ import {
 import { ConfirmationsService } from './confirmations/confirmations.service';
 import { LmsSyncService } from './lms-sync/lms-sync.service';
 import { LmsSyncScheduler } from './lms-sync/lms-sync.scheduler';
+import { AdmissionStudentsController } from './students/admission-students.controller';
+import { AdmissionStudentsService } from './students/admission-students.service';
+import { AdmissionPlacementController } from './students/admission-placement.controller';
+import { AdmissionPlacementService } from './students/admission-placement.service';
+import { AdmissionFeeStudentService } from './students/admission-fee-student.service';
 import { ReportsController } from './reports/reports.controller';
 import { ReportsService } from './reports/reports.service';
 import { DashboardController } from './dashboard/dashboard.controller';
@@ -83,6 +88,8 @@ import { DashboardService } from './dashboard/dashboard.service';
     PaymentsController,
     ApplicationConfirmationController,
     ConfirmationsController,
+    AdmissionStudentsController,
+    AdmissionPlacementController,
     ReportsController,
     DashboardController,
     AdmissionNotificationsController,
@@ -93,6 +100,9 @@ import { DashboardService } from './dashboard/dashboard.service';
     AdmissionLookupService,
     AdmissionNumberingService,
     AdmissionSeatsService,
+    AdmissionFeeStudentService,
+    AdmissionStudentsService,
+    AdmissionPlacementService,
     AdmissionNotificationService,
     SessionsService,
     ProgramsService,
