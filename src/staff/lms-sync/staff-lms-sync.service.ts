@@ -56,7 +56,9 @@ export class StaffLmsSyncService {
       university: pf.institute, passingYear: pf.passingYear, languages: pf.languages, achievements: pf.achievements, experience: pf.experience, employmentType: pf.employmentType,
       currentAddress: pf.currentAddress, permanentAddress: pf.permanentAddress, city: pf.city, state: pf.state, country: pf.country, pinCode: pf.pinCode,
       allergies: pf.allergies, medicalConditions: pf.medicalConditions, emergencyContact: pf.emergencyContact, emergencyDoctor: pf.emergencyDoctor, disability: pf.disability,
-      profileImage: pf.profileImage,
+      profileImage: pf.profileImage, guardianContact: pf.guardianContact, salary: pf.salary,
+      shift: pf.shift, weekdays: Array.isArray((pf as Record<string, unknown>).weekdays) ? (pf as Record<string, unknown>).weekdays : undefined, officeHoursStart: pf.officeHoursStart, officeHoursEnd: pf.officeHoursEnd, maxHoursPerWeek: pf.maxHoursPerWeek,
+      educationDetails: (pf as Record<string, unknown>).educationDetails, experienceDetails: (pf as Record<string, unknown>).experienceDetails,
     };
   }
 
