@@ -79,6 +79,7 @@ export class LmsSyncService {
     }
 
     const { applicant, program } = c.application;
+    const pf = (applicant.profile ?? {}) as Record<string, string | undefined>;
     const payload = {
       // Prefer the record's own institute_id — for any institute admin
       // provisioned via the LMS↔ERP SSO bridge (src/auth/auth.service.ts
@@ -92,13 +93,25 @@ export class LmsSyncService {
       email: applicant.email ?? undefined,
       phone: applicant.phone,
       dob: applicant.dob?.toISOString().slice(0, 10),
-      gender: applicant.gender ?? undefined,
-      fatherName: applicant.guardian_name ?? undefined,
-      parentPhone: applicant.guardian_contact ?? undefined,
+      gender: applicant.gender ? applicant.gender.toUpperCase() : undefined,
       address: applicant.address ?? undefined,
       admissionDate: c.confirmed_date.toISOString().slice(0, 10),
       className: program.name,
-      sectionId: cfg.sectionIdsByProgram[program.name] || undefined,
+      // A section picked on the admission form wins; then the per-program map; else the LMS matches class and section names.
+      sectionId: pf.sectionId || cfg.sectionIdsByProgram[program.name] || undefined,
+      sectionName: pf.sectionName || undefined,
+      // The rest of the student form.
+      nationalId: pf.nationalId, bloodGroup: pf.bloodGroup, casteCategory: pf.casteCategory, rollNo: pf.rollNo,
+      fatherName: pf.fatherName ?? applicant.guardian_name ?? undefined, fatherPhone: pf.fatherPhone,
+      motherName: pf.motherName, motherPhone: pf.motherPhone,
+      guardianName: pf.guardianName, guardianRelation: pf.guardianRelation, guardianPhone: pf.guardianPhone,
+      primaryContact: pf.primaryContact, whatsappNumber: pf.whatsappNumber,
+      parentEmail: pf.parentEmail, parentPhone: pf.parentPhone ?? applicant.guardian_contact ?? undefined,
+      parentOccupation: pf.parentOccupation, annualIncome: pf.annualIncome,
+      city: pf.city, state: pf.state, pinCode: pf.pinCode,
+      allergies: pf.allergies, medicalConditions: pf.medicalConditions,
+      previousSchoolName: pf.previousSchoolName, previousAdmissionNo: pf.previousAdmissionNo, reasonForTransfer: pf.reasonForTransfer,
+      boardName: pf.boardName, boardRegistrationNo: pf.boardRegistrationNo, profileImage: pf.profileImage || applicant.photo_url || undefined,
     };
 
     try {
