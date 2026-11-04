@@ -14,7 +14,10 @@ async function bootstrap() {
     process.exit(1);
   }
 
-  const app = await NestFactory.create(AppModule);
+  // bodyParser off, then our own with a higher limit: a student's uploaded documents travel in the request.
+  const app = await NestFactory.create(AppModule, { bodyParser: false });
+  app.use(require('express').json({ limit: '40mb' }));
+  app.use(require('express').urlencoded({ limit: '40mb', extended: true }));
 
   app.enableCors();
   app.useGlobalPipes(

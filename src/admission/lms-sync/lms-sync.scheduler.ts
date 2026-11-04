@@ -17,6 +17,8 @@ export class LmsSyncScheduler {
     try {
       const n = await this.lms.retryPending();
       if (n > 0) this.logger.log(`LMS retry sweep: ${n} confirmation(s) attempted`);
+      const d = await this.lms.retryDirty();
+      if (d > 0) this.logger.log(`LMS edit sweep: ${d} student(s) re-sent`);
     } catch (err) {
       this.logger.error('LMS retry sweep failed', err as Error);
     } finally {

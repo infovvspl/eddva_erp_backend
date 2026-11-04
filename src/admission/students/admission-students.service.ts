@@ -1,4 +1,4 @@
-import { BadRequestException, HttpStatus, Injectable } from '@nestjs/common';
+import { BadRequestException, HttpStatus, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AdmissionPlatformUser } from '../auth/admission-auth.service';
@@ -13,7 +13,7 @@ import { buildMeta, parsePagination } from '../common/pagination.util';
 import { PHONE_REGEX } from '../common/validation';
 import { LmsSyncService } from '../lms-sync/lms-sync.service';
 import { AdmissionFeeStudentService } from './admission-fee-student.service';
-import { AdmitStudentDto, QueryAdmittedStudentsDto } from './admission-students.dto';
+import { AdmitStudentDto, QueryAdmittedStudentsDto, UpdateAdmittedStudentDto } from './admission-students.dto';
 
 /** The form fields kept in the applicant's `profile` (everything the ERP applicant record has no column for). */
 const PROFILE_TEXT = [
@@ -187,6 +187,72 @@ export class AdmissionStudentsService {
     return { importedCount: imported.length, failedCount: errors.length, imported, errors };
   }
 
+  private async load(actor: AdmissionPlatformUser, confirmationId: number) {
+    const c = await this.prisma.admissionConfirmation.findFirst({
+      where: { confirmation_id: confirmationId, status: 'confirmed', application: { institute_id: actor.institute_id, deleted_at: null } },
+      include: { application: { include: { applicant: true, program: true, session: true } } },
+    });
+    if (!c) throw new NotFoundException(`Admitted student #${confirmationId} not found`);
+    return c;
+  }
+
+  /** One admitted student with the whole form, for editing. */
+  async get(actor: AdmissionPlatformUser, confirmationId: number) {
+    const c = await this.load(actor, confirmationId);
+    const a = c.application.applicant;
+    const p = (a.profile ?? {}) as Record<string, unknown>;
+    return {
+      confirmation_id: c.confirmation_id, enrollment_number: c.enrollment_number, sync: c.student_link_status, sync_error: c.lms_sync_error,
+      name: a.name, email: a.email, phone: a.phone, dob: a.dob, gender: a.gender, address: a.address, photo_url: a.photo_url,
+      program: { program_id: c.application.program.program_id, name: (p.currentClassName as string) || c.application.program.name },
+      session: { session_id: c.application.session.session_id, name: c.application.session.name },
+      profile: p,
+    };
+  }
+
+  /**
+   * Edits an admitted student's details and sends the change to the LMS. Class, section and roll number are the LMS's to
+   * change (promotion), so an edit here keeps them as they are.
+   */
+  async update(actor: AdmissionPlatformUser, confirmationId: number, dto: UpdateAdmittedStudentDto) {
+    const c = await this.load(actor, confirmationId);
+    const a = c.application.applicant;
+    const old = (a.profile ?? {}) as Record<string, unknown>;
+    const clean = this.cleanProfile(dto.profile);
+    const keep = Object.fromEntries(['sectionId', 'sectionName', 'rollNo', 'currentClassName'].filter((k) => old[k] !== undefined).map((k) => [k, old[k]]));
+    const profile = { ...clean, ...keep };
+    const oldDocs = (old.documents ?? {}) as Record<string, string>;
+    const newDocs = (profile.documents ?? {}) as Record<string, string>;
+    const changedDocs = Object.keys(newDocs).filter((n) => newDocs[n] !== oldDocs[n]);
+
+    const parentPhone = [profile.parentPhone, profile.fatherPhone, profile.motherPhone, profile.guardianPhone].find((x) => typeof x === 'string') as string | undefined;
+    const phone = dto.phone?.trim() || a.phone;
+    if (!PHONE_REGEX.test(phone)) throw new BadRequestException('A valid phone number is required.');
+    const primary = String(profile.primaryContact ?? 'father');
+    const guardianName = ((primary === 'mother' ? profile.motherName : primary === 'guardian' ? profile.guardianName : profile.fatherName) ?? profile.fatherName ?? profile.motherName ?? profile.guardianName ?? a.guardian_name) as string | null | undefined;
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.admissionApplicant.update({
+        where: { applicant_id: a.applicant_id },
+        data: {
+          name: dto.name?.trim() ?? a.name, email: dto.email?.toLowerCase() ?? a.email, phone,
+          dob: dto.dob ? new Date(dto.dob) : a.dob, gender: dto.gender ?? a.gender, address: dto.address ?? a.address,
+          guardian_name: guardianName ?? null, guardian_contact: parentPhone ?? a.guardian_contact,
+          photo_url: (profile.profileImage as string | undefined) ?? a.photo_url, profile: profile as Prisma.InputJsonValue,
+        },
+      });
+      await tx.feeStudent.updateMany({
+        where: { institute_id: actor.institute_id, enrollment_number: c.enrollment_number },
+        data: { name: dto.name?.trim() ?? a.name, guardian_name: guardianName ?? null, guardian_contact: parentPhone ?? a.guardian_contact },
+      });
+    });
+    await this.audit.log(actor, { entityType: ADM_ENTITY.CONFIRMATION, entityId: String(confirmationId), action: 'student_update', metadata: { enrollment_number: c.enrollment_number, documents_changed: changedDocs.length } });
+
+    // Tell the LMS; if it cannot be reached the edit is kept and retried.
+    const lms = await this.lmsSync.pushProfile(confirmationId, { fields: true, docs: changedDocs });
+    return { enrollment_number: c.enrollment_number, lms };
+  }
+
   /** Admitted (confirmed) students, for the ERP Students page. */
   async list(actor: AdmissionPlatformUser, q: QueryAdmittedStudentsDto) {
     const { skip, take, page, limit } = parsePagination(q);
@@ -223,7 +289,7 @@ export class AdmissionStudentsService {
         confirmation_id: c.confirmation_id, enrollment_number: c.enrollment_number, confirmed_date: c.confirmed_date, application_number: c.application.application_number,
         name: a.name, email: a.email, phone: a.phone, gender: a.gender, dob: a.dob, photo_url: a.photo_url ?? p.profileImage ?? null,
         guardian_name: a.guardian_name, roll_no: p.rollNo ?? null, section_name: p.sectionName ?? null,
-        program: c.application.program, session: c.application.session,
+        program: { ...c.application.program, name: p.currentClassName || c.application.program.name }, session: c.application.session,
         sync: c.student_link_status, sync_error: c.lms_sync_error,
       };
     });

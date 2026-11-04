@@ -20,6 +20,17 @@ export class AdmitStudentDto {
   @ApiPropertyOptional() @IsOptional() @IsObject() profile?: Record<string, unknown>;
 }
 
+/** An edit of an admitted student: the same form fields (class, session and enrollment number are not changed here). */
+export class UpdateAdmittedStudentDto {
+  @ApiPropertyOptional() @IsOptional() @IsString() @IsNotEmpty() @MaxLength(150) name?: string;
+  @ApiPropertyOptional() @IsOptional() @IsEmail() email?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(30) phone?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() dob?: string;
+  @ApiPropertyOptional({ enum: AdmissionGender }) @IsOptional() @IsEnum(AdmissionGender) gender?: AdmissionGender;
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(500) address?: string;
+  @ApiPropertyOptional() @IsOptional() @IsObject() profile?: Record<string, unknown>;
+}
+
 export class ImportStudentsDto {
   @ApiProperty() @Type(() => Number) @IsInt() @Min(1) session_id: number;
   @ApiProperty({ description: 'Rows of the import CSV, keyed like the web import (name, email, class, section...).' })

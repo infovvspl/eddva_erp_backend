@@ -4270,6 +4270,9 @@ model AdmissionConfirmation {
   lms_sync_attempts   Int                         @default(0)
   lms_sync_error      String?
   lms_last_attempt_at DateTime?
+  /// An edit made in the ERP that the LMS has not received yet (and which uploaded documents are still to send).
+  lms_profile_dirty   Boolean                     @default(false)
+  lms_pending_docs    Json?
   created_at          DateTime                    @default(now())
   updated_at          DateTime                    @updatedAt
 

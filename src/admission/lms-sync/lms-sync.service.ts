@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 
 /** Give up automatic retries after this many failed pushes; an admin can still retry manually. */
@@ -52,35 +53,14 @@ export class LmsSyncService {
     );
   }
 
-  async sync(confirmationId: number): Promise<LmsSyncOutcome> {
-    const cfg = this.config();
-    if (!cfg) {
-      return {
-        confirmation_id: confirmationId,
-        status: 'skipped',
-        message: 'LMS_BASE_URL / INTERNAL_API_KEY not configured',
-      };
-    }
-
-    const c = await this.prisma.admissionConfirmation.findUnique({
-      where: { confirmation_id: confirmationId },
-      include: {
-        application: {
-          include: { applicant: true, program: true },
-        },
-      },
-    });
-    if (!c || c.status !== 'confirmed' || c.student_link_status !== 'pending') {
-      return {
-        confirmation_id: confirmationId,
-        status: 'skipped',
-        message: 'Not a confirmed admission awaiting LMS sync',
-      };
-    }
-
+  /** What the LMS needs to know about an admitted student: the same for creating and for updating. */
+  private buildPayload(
+    c: { confirmed_date: Date; enrollment_number: string; application: { institute_id: string; applicant: any; program: { name: string } } },
+    cfg: { instituteId?: string; sectionIdsByProgram: Record<string, string> },
+  ) {
     const { applicant, program } = c.application;
     const pf = (applicant.profile ?? {}) as Record<string, string | undefined>;
-    const payload = {
+    return {
       // Prefer the record's own institute_id — for any institute admin
       // provisioned via the LMS↔ERP SSO bridge (src/auth/auth.service.ts
       // ssoLogin()), this now genuinely IS the LMS institute ID, which is
@@ -113,6 +93,35 @@ export class LmsSyncService {
       previousSchoolName: pf.previousSchoolName, previousAdmissionNo: pf.previousAdmissionNo, reasonForTransfer: pf.reasonForTransfer,
       boardName: pf.boardName, boardRegistrationNo: pf.boardRegistrationNo, profileImage: pf.profileImage || applicant.photo_url || undefined,
     };
+  }
+
+  async sync(confirmationId: number): Promise<LmsSyncOutcome> {
+    const cfg = this.config();
+    if (!cfg) {
+      return {
+        confirmation_id: confirmationId,
+        status: 'skipped',
+        message: 'LMS_BASE_URL / INTERNAL_API_KEY not configured',
+      };
+    }
+
+    const c = await this.prisma.admissionConfirmation.findUnique({
+      where: { confirmation_id: confirmationId },
+      include: {
+        application: {
+          include: { applicant: true, program: true },
+        },
+      },
+    });
+    if (!c || c.status !== 'confirmed' || c.student_link_status !== 'pending') {
+      return {
+        confirmation_id: confirmationId,
+        status: 'skipped',
+        message: 'Not a confirmed admission awaiting LMS sync',
+      };
+    }
+
+    const payload = this.buildPayload(c, cfg);
 
     try {
       const res = await fetch(`${cfg.baseUrl}/internal/erp/students`, {
@@ -145,6 +154,8 @@ export class LmsSyncService {
           lms_sync_attempts: { increment: 1 },
         },
       });
+      // Uploaded documents follow the student, one request each (they can be large).
+      void this.pushProfile(confirmationId, { fields: false, docs: 'all' }).catch(() => undefined);
       return { confirmation_id: confirmationId, status: 'linked' };
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
@@ -159,6 +170,82 @@ export class LmsSyncService {
       });
       return { confirmation_id: confirmationId, status: 'failed', message };
     }
+  }
+
+  private async put(cfg: { baseUrl: string; key: string }, body: Record<string, unknown>): Promise<void> {
+    const res = await fetch(`${cfg.baseUrl}/internal/erp/students`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json', 'x-internal-key': cfg.key },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(60_000),
+    });
+    if (!res.ok) {
+      const j: any = await res.json().catch(() => ({}));
+      const detail = j?.message?.message ?? j?.message ?? res.statusText;
+      throw new Error(`LMS ${res.status}: ${typeof detail === 'string' ? detail : JSON.stringify(detail)}`);
+    }
+  }
+
+  /**
+   * Sends an edit made in the ERP to the student's LMS record: the form fields (`fields`) and any uploaded `docs` (names, or
+   * 'all'). Class, section and roll number are left out: the LMS owns placement. A failure is remembered (`lms_profile_dirty`
+   * and which documents are still to send) and the five-minute sweep retries it.
+   */
+  async pushProfile(confirmationId: number, opts: { fields?: boolean; docs?: string[] | 'all' } = {}): Promise<'updated' | 'queued' | 'not_linked' | 'skipped'> {
+    const cfg = this.config();
+    if (!cfg) return 'skipped';
+    const c = await this.prisma.admissionConfirmation.findUnique({
+      where: { confirmation_id: confirmationId },
+      include: { application: { include: { applicant: true, program: true } } },
+    });
+    if (!c || c.status !== 'confirmed') return 'skipped';
+    // Not in the LMS yet: the create push (which uses the latest data) will carry everything.
+    if (c.student_link_status !== 'linked') return 'not_linked';
+
+    const pf = (c.application.applicant.profile ?? {}) as Record<string, any>;
+    const documents = (pf.documents ?? {}) as Record<string, string>;
+    const wanted = opts.docs === 'all' ? Object.keys(documents) : (opts.docs ?? []);
+    const pending = new Set<string>(wanted);
+    let sendFields = opts.fields ?? true;
+    try {
+      if (sendFields) {
+        const { sectionId: _s, sectionName: _n, rollNo: _r, className: _c, ...rest } = this.buildPayload(c, cfg) as Record<string, unknown>;
+        void [_s, _n, _r, _c];
+        await this.put(cfg, rest);
+        sendFields = false;
+      }
+      for (const name of [...pending]) {
+        const data = documents[name];
+        if (data) {
+          await this.put(cfg, { instituteId: c.application.institute_id, enrollmentNumber: c.enrollment_number, name: c.application.applicant.name, documents: { [name]: data } });
+        }
+        pending.delete(name);
+      }
+      await this.prisma.admissionConfirmation.update({ where: { confirmation_id: confirmationId }, data: { lms_profile_dirty: false, lms_pending_docs: Prisma.DbNull, lms_sync_error: null, lms_last_attempt_at: new Date() } });
+      return 'updated';
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      this.logger.warn(`LMS profile push failed for #${confirmationId}: ${message}`);
+      const stillPending = new Set<string>([...((c.lms_pending_docs as string[] | null) ?? []), ...pending]);
+      await this.prisma.admissionConfirmation.update({
+        where: { confirmation_id: confirmationId },
+        data: { lms_profile_dirty: sendFields || c.lms_profile_dirty, lms_pending_docs: stillPending.size ? [...stillPending] : Prisma.DbNull, lms_sync_error: message.slice(0, 500), lms_last_attempt_at: new Date() },
+      });
+      return 'queued';
+    }
+  }
+
+  /** Retries edits (and documents) the LMS has not received yet. */
+  async retryDirty(limit = 50): Promise<number> {
+    if (!this.config()) return 0;
+    const rows = await this.prisma.admissionConfirmation.findMany({
+      where: { status: 'confirmed', student_link_status: 'linked', OR: [{ lms_profile_dirty: true }, { NOT: { lms_pending_docs: { equals: Prisma.DbNull } } }] },
+      orderBy: { confirmation_id: 'asc' },
+      take: limit,
+      select: { confirmation_id: true, lms_profile_dirty: true, lms_pending_docs: true },
+    });
+    for (const r of rows) await this.pushProfile(r.confirmation_id, { fields: r.lms_profile_dirty, docs: (r.lms_pending_docs as string[] | null) ?? [] });
+    return rows.length;
   }
 
   /** Re-pushes confirmations still waiting for their LMS student. */
