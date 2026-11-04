@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 
 /** Give up automatic retries after this many failed pushes; an admin can still retry manually. */
@@ -32,6 +33,33 @@ export class StaffLmsSyncService {
     return baseUrl && key ? { baseUrl, key, instituteId } : null;
   }
 
+  /** What the LMS needs to know about a teacher: the same for creating and for updating. */
+  private buildPayload(
+    staff: { institute_id: string; staff_code: string; full_name: string; email: string | null; phone: string | null; designation: string; date_of_joining: Date; department: { name: string } | null; profile: unknown },
+    cfg: { instituteId?: string },
+  ) {
+    const pf = (staff.profile ?? {}) as Record<string, string | undefined>;
+    return {
+      // The record's own institute_id is the real LMS id for SSO-provisioned institutes, so it takes priority over the
+      // single-tenant env var fallback (the same precedence in every push).
+      instituteId: staff.institute_id || cfg.instituteId,
+      employeeId: staff.staff_code,
+      name: staff.full_name,
+      email: staff.email ?? undefined,
+      phone: staff.phone ?? undefined,
+      department: staff.department?.name,
+      designation: staff.designation,
+      joiningDate: staff.date_of_joining.toISOString().slice(0, 10),
+      // The rest of the teacher form.
+      nationalId: pf.nationalId, dob: pf.dob, gender: pf.gender ? pf.gender.toUpperCase() : undefined, bloodGroup: pf.bloodGroup, maritalStatus: pf.maritalStatus,
+      nationality: pf.nationality, religion: pf.religion, qualification: pf.qualification, degree: pf.degree, specialization: pf.specialization,
+      university: pf.institute, passingYear: pf.passingYear, languages: pf.languages, achievements: pf.achievements, experience: pf.experience, employmentType: pf.employmentType,
+      currentAddress: pf.currentAddress, permanentAddress: pf.permanentAddress, city: pf.city, state: pf.state, country: pf.country, pinCode: pf.pinCode,
+      allergies: pf.allergies, medicalConditions: pf.medicalConditions, emergencyContact: pf.emergencyContact, emergencyDoctor: pf.emergencyDoctor, disability: pf.disability,
+      profileImage: pf.profileImage,
+    };
+  }
+
   /** Fire-and-forget entry point for the directory flow. */
   trigger(staffId: number): void {
     this.sync(staffId).catch((err) =>
@@ -63,22 +91,7 @@ export class StaffLmsSyncService {
           'content-type': 'application/json',
           'x-internal-key': cfg.key,
         },
-        body: JSON.stringify({
-          // See lms-sync.service.ts (admission) for why this precedence
-          // flipped: the record's own institute_id is now the real LMS id
-          // for SSO-provisioned institutes, so it takes priority over the
-          // single-tenant env var fallback. All three instituteId sites in
-          // this file use the same precedence so a later status/department
-          // push always agrees with what sync() originally used.
-          instituteId: staff.institute_id || cfg.instituteId,
-          employeeId: staff.staff_code,
-          name: staff.full_name,
-          email: staff.email,
-          phone: staff.phone ?? undefined,
-          department: staff.department?.name,
-          designation: staff.designation,
-          joiningDate: staff.date_of_joining.toISOString().slice(0, 10),
-        }),
+        body: JSON.stringify(this.buildPayload(staff, cfg)),
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
       const body: any = await res.json().catch(() => ({}));
@@ -102,6 +115,8 @@ export class StaffLmsSyncService {
           lms_sync_attempts: { increment: 1 },
         },
       });
+      // Uploaded documents follow the teacher, one request each (they can be large).
+      void this.pushProfile(staffId, { fields: false, docs: 'all' }).catch(() => undefined);
       return { staff_id: staffId, status: 'synced' };
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
@@ -116,6 +131,65 @@ export class StaffLmsSyncService {
       });
       return { staff_id: staffId, status: 'failed', message };
     }
+  }
+
+  private async put(cfg: { baseUrl: string; key: string }, body: Record<string, unknown>): Promise<void> {
+    const res = await fetch(`${cfg.baseUrl}/internal/erp/teachers`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json', 'x-internal-key': cfg.key },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(60_000),
+    });
+    if (!res.ok) {
+      const j: any = await res.json().catch(() => ({}));
+      const detail = j?.message?.message ?? j?.message ?? res.statusText;
+      throw new Error(`LMS ${res.status}: ${typeof detail === 'string' ? detail : JSON.stringify(detail)}`);
+    }
+  }
+
+  /**
+   * Sends an edit made in the ERP to the teacher's LMS record: the form fields (`fields`) and any uploaded `docs` (names, or
+   * 'all'). Classes, sections and subjects are the LMS's and are never sent. A failure is remembered (`lms_profile_dirty` and
+   * which documents are still to send) and the sweep retries it.
+   */
+  async pushProfile(staffId: number, opts: { fields?: boolean; docs?: string[] | 'all' } = {}): Promise<'updated' | 'queued' | 'not_linked' | 'skipped'> {
+    const cfg = this.config();
+    if (!cfg) return 'skipped';
+    const staff = await this.prisma.staffMember.findUnique({ where: { staff_id: staffId }, include: { department: true } });
+    if (!staff || staff.staff_type !== 'teaching') return 'skipped';
+    if (staff.lms_sync_status !== 'synced') return 'not_linked';
+
+    const pf = (staff.profile ?? {}) as Record<string, any>;
+    const documents = (pf.documents ?? {}) as Record<string, string>;
+    const pending = new Set<string>(opts.docs === 'all' ? Object.keys(documents) : (opts.docs ?? []));
+    let sendFields = opts.fields ?? true;
+    try {
+      if (sendFields) { await this.put(cfg, this.buildPayload(staff, cfg) as Record<string, unknown>); sendFields = false; }
+      for (const name of [...pending]) {
+        const data = documents[name];
+        if (data) await this.put(cfg, { instituteId: staff.institute_id, employeeId: staff.staff_code, name: staff.full_name, documents: { [name]: data } });
+        pending.delete(name);
+      }
+      await this.prisma.staffMember.update({ where: { staff_id: staffId }, data: { lms_profile_dirty: false, lms_pending_docs: Prisma.DbNull, lms_sync_error: null, lms_last_attempt_at: new Date() } });
+      return 'updated';
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      this.logger.warn(`Staff LMS profile push failed for #${staffId}: ${message}`);
+      const still = new Set<string>([...((staff.lms_pending_docs as string[] | null) ?? []), ...pending]);
+      await this.prisma.staffMember.update({ where: { staff_id: staffId }, data: { lms_profile_dirty: sendFields || staff.lms_profile_dirty, lms_pending_docs: still.size ? [...still] : Prisma.DbNull, lms_sync_error: message.slice(0, 500), lms_last_attempt_at: new Date() } });
+      return 'queued';
+    }
+  }
+
+  /** Retries edits (and documents) the LMS has not received yet. */
+  async retryDirty(limit = 50): Promise<number> {
+    if (!this.config()) return 0;
+    const rows = await this.prisma.staffMember.findMany({
+      where: { staff_type: 'teaching', lms_sync_status: 'synced', OR: [{ lms_profile_dirty: true }, { NOT: { lms_pending_docs: { equals: Prisma.DbNull } } }] },
+      orderBy: { staff_id: 'asc' }, take: limit, select: { staff_id: true, lms_profile_dirty: true, lms_pending_docs: true },
+    });
+    for (const r of rows) await this.pushProfile(r.staff_id, { fields: r.lms_profile_dirty, docs: (r.lms_pending_docs as string[] | null) ?? [] });
+    return rows.length;
   }
 
   /** Re-pushes teaching staff still waiting for their LMS teacher login. */

@@ -42,6 +42,8 @@ export class StaffScheduler {
     try {
       const n = await this.lmsSync.retryPending();
       if (n > 0) this.logger.log(`Staff LMS retry sweep: ${n} teacher(s) attempted`);
+      const d = await this.lmsSync.retryDirty();
+      if (d > 0) this.logger.log(`Staff LMS edit sweep: ${d} teacher(s) re-sent`);
     } catch (err) {
       this.logger.error('Staff LMS retry sweep failed', err as Error);
     } finally {
