@@ -89,6 +89,9 @@ export class DashboardService {
     ]);
 
     const statusMap = Object.fromEntries(byStatus.map((r) => [r.status, r._count._all]));
+    const assigneeIds = byAssignee.map((r) => r.assigned_to).filter((id): id is number => id != null);
+    const assignees = await this.prisma.frontOfficeEmployee.findMany({ where: { employee_id: { in: assigneeIds }, institute_id: instituteId } });
+    const assigneeMap = new Map(assignees.map((e) => [e.employee_id, e.name]));
     return {
       total,
       open: statusMap.open ?? 0,
@@ -96,7 +99,11 @@ export class DashboardService {
       closed: statusMap.closed ?? 0,
       by_source: bySource.map((r) => ({ source: r.source, count: r._count._all })),
       by_category: byCategory.map((r) => ({ category: r.category, count: r._count._all })),
-      by_assignee: byAssignee.map((r) => ({ assigned_to: r.assigned_to, count: r._count._all })),
+      by_assignee: byAssignee.map((r) => ({
+        assigned_to: r.assigned_to,
+        assignee: r.assigned_to == null ? 'Unassigned' : (assigneeMap.get(r.assigned_to) ?? 'Unknown'),
+        count: r._count._all,
+      })),
       pending_followups: upcomingFollowups,
       overdue_followups: overdueFollowups,
     };
@@ -155,6 +162,9 @@ export class DashboardService {
 
     const statusMap = Object.fromEntries(byStatus.map((r) => [r.status, r._count._all]));
     const priorityMap = Object.fromEntries(byPriority.map((r) => [r.priority, r._count._all]));
+    const assigneeIds = byAssignee.map((r) => r.assigned_to).filter((id): id is number => id != null);
+    const assignees = await this.prisma.frontOfficeEmployee.findMany({ where: { employee_id: { in: assigneeIds }, institute_id: instituteId } });
+    const assigneeMap = new Map(assignees.map((e) => [e.employee_id, e.name]));
 
     return {
       total,
@@ -165,7 +175,11 @@ export class DashboardService {
       critical_or_high: (priorityMap.critical ?? 0) + (priorityMap.high ?? 0),
       by_priority: byPriority.map((r) => ({ priority: r.priority, count: r._count._all })),
       by_category: byCategory.map((r) => ({ category: r.category, count: r._count._all })),
-      by_assignee: byAssignee.map((r) => ({ assigned_to: r.assigned_to, count: r._count._all })),
+      by_assignee: byAssignee.map((r) => ({
+        assigned_to: r.assigned_to,
+        assignee: r.assigned_to == null ? 'Unassigned' : (assigneeMap.get(r.assigned_to) ?? 'Unknown'),
+        count: r._count._all,
+      })),
       average_resolution_hours: avgResolutionRaw[0]?.avg_hours != null ? Number(avgResolutionRaw[0].avg_hours.toFixed(1)) : null,
     };
   }

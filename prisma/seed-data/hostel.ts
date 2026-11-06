@@ -531,6 +531,16 @@ export async function seedHostel(prisma: PrismaClient, instId: string): Promise<
     'other',
   ];
   const complaintPriorities: Array<'low' | 'medium' | 'high' | 'urgent'> = ['low', 'medium', 'high', 'urgent'];
+  // Varied per category so seeded complaints don't all read as one identical
+  // placeholder sentence — each category picks randomly from its own list.
+  const complaintDescriptions: Record<(typeof complaintCategories)[number], string[]> = {
+    electrical: ['Power socket not working', 'Room light flickering', 'Fan stopped working', 'Short circuit near the switchboard'],
+    plumbing: ['Tap leaking continuously', 'Clogged bathroom drain', 'No hot water in the shower', 'Toilet flush not working'],
+    furniture: ['Study chair leg broken', 'Wardrobe door not closing properly', 'Bed frame creaking loudly', 'Desk surface damaged'],
+    cleanliness: ['Room not cleaned this week', 'Corridor needs sweeping', 'Washroom needs deep cleaning', 'Garbage not collected on schedule'],
+    internet: ['Wi-Fi not connecting in the room', 'Internet speed very slow', 'Ethernet port not working', 'Frequent Wi-Fi disconnections'],
+    other: ['Noise disturbance from neighboring room', 'Pest sighting in the room', 'Window latch broken', 'General maintenance request'],
+  };
   const NUM_COMPLAINTS = 30;
   const allRooms = blocks.flatMap((b) => b.rooms);
   const existingComplaints = await prisma.hostelComplaint.count({ where: { institute_id: instId } });
@@ -541,6 +551,7 @@ export async function seedHostel(prisma: PrismaClient, instId: string): Promise<
       statusRoll < 20 ? 'open' : statusRoll < 35 ? 'in_progress' : statusRoll < 75 ? 'resolved' : 'closed';
     const resident = pick(activeResidents);
     const room = pick(allRooms);
+    const category = pick(complaintCategories);
     const resolvedAt = status === 'resolved' || status === 'closed' ? addDays(createdAt, 1 + rand(4)) : null;
     const closedAt = status === 'closed' ? addDays(resolvedAt ?? createdAt, 1) : null;
 
@@ -549,8 +560,8 @@ export async function seedHostel(prisma: PrismaClient, instId: string): Promise<
         institute_id: instId,
         resident_id: resident.resident_id,
         room_id: room.room_id,
-        category: pick(complaintCategories),
-        description: 'Reported maintenance issue requiring attention',
+        category,
+        description: pick(complaintDescriptions[category]),
         priority: pick(complaintPriorities),
         status,
         assigned_to: status === 'open' ? null : 'staff-seed-1',

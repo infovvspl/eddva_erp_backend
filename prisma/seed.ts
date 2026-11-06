@@ -153,6 +153,14 @@ async function main() {
     { code: 'INC-001', name: 'Sales Income', group: 'INCOME', isCash: false, isBank: false },
     { code: 'EXP-001', name: 'Purchase Expense', group: 'DIRECT_EXPENSES', isCash: false, isBank: false },
     { code: 'EXP-002', name: 'Office Expenses', group: 'INDIRECT_EXPENSES', isCash: false, isBank: false },
+    { code: 'INC-002', name: 'Hostel Fee Income', group: 'INCOME', isCash: false, isBank: false },
+    { code: 'INC-003', name: 'Admission Fee Income', group: 'INCOME', isCash: false, isBank: false },
+    { code: 'INC-004', name: 'Tuition Fee Income', group: 'INCOME', isCash: false, isBank: false },
+    { code: 'INC-005', name: 'Library Fine Income', group: 'INCOME', isCash: false, isBank: false },
+    { code: 'INC-006', name: 'Transport Fee Income', group: 'INCOME', isCash: false, isBank: false },
+    { code: 'LIAB-001', name: 'Canteen Wallet Liability', group: 'CURRENT_LIABILITIES', isCash: false, isBank: false },
+    { code: 'AST-001', name: 'Inventory Stock Asset', group: 'CURRENT_ASSETS', isCash: false, isBank: false },
+    { code: 'EXP-003', name: 'Salary Expense', group: 'INDIRECT_EXPENSES', isCash: false, isBank: false },
   ];
   const accountIdByCode = new Map<string, string>();
   for (const a of ledgerAccountDefs) {
@@ -179,6 +187,14 @@ async function main() {
     { key: 'PURCHASE_EXPENSE', code: 'EXP-001' },
     { key: 'CASH', code: 'CASH-001' },
     { key: 'BANK', code: 'BANK-001' },
+    { key: 'HOSTEL_FEE_INCOME', code: 'INC-002' },
+    { key: 'ADMISSION_FEE_INCOME', code: 'INC-003' },
+    { key: 'TUITION_FEE_INCOME', code: 'INC-004' },
+    { key: 'LIBRARY_FINE_INCOME', code: 'INC-005' },
+    { key: 'TRANSPORT_FEE_INCOME', code: 'INC-006' },
+    { key: 'CANTEEN_WALLET_LIABILITY', code: 'LIAB-001' },
+    { key: 'INVENTORY_ASSET', code: 'AST-001' },
+    { key: 'SALARY_EXPENSE', code: 'EXP-003' },
   ];
   for (const m of mappingDefs) {
     await prisma.accountMapping.upsert({

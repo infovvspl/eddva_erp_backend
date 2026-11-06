@@ -520,6 +520,8 @@ model LibCategory {
   category_id  Int       @id @default(autoincrement())
   institute_id String?
   name         String
+  created_at   DateTime  @default(now())
+  updated_at   DateTime  @updatedAt
   books        LibBook[]
 
   @@unique([institute_id, name])
@@ -2429,6 +2431,7 @@ enum TransportDriverStatus {
   active
   on_leave
   inactive
+  license_expired
 }
 
 model TransportDriver {

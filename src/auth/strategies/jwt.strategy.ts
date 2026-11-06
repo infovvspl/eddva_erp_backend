@@ -18,6 +18,14 @@ export interface JwtPayload {
 
 const JWT_ALGORITHMS: jwt.Algorithm[] = ['HS256'];
 
+// Mirrors auth.service.ts's buildAuthResponse(): these role names get every
+// system permission regardless of what's actually in role_permissions. Must
+// stay in sync with that list — otherwise a freshly-provisioned admin (e.g.
+// via SSO, which creates the role with no rolePermissions rows) passes at
+// login but gets 403'd on every request after, since this validate() runs
+// per-request and is what permission checks actually see.
+const FULL_ACCESS_ROLE_NAMES_UPPER = ['INSTITUTE ADMINISTRATOR', 'SUPER_ADMIN', 'INSTITUTE_ADMIN'];
+
 /**
  * Secrets the core ERP guard accepts: the LMS-issued SSO secret and this
  * service's own login secret. Both come from the environment only. There are
@@ -99,9 +107,14 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       throw new UnauthorizedException('User role is inactive or invalid.');
     }
 
-    const permissions = user.role.rolePermissions.map(
+    let permissions = user.role.rolePermissions.map(
       (rp) => rp.permission.permissionKey,
     );
+
+    if (FULL_ACCESS_ROLE_NAMES_UPPER.includes((user.role.roleName || '').toUpperCase())) {
+      const allSys = await this.prisma.permission.findMany({ select: { permissionKey: true } });
+      permissions = Array.from(new Set([...permissions, ...allSys.map((p) => p.permissionKey)]));
+    }
 
     return {
       id: user.id,

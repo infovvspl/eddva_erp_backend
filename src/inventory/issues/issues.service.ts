@@ -11,6 +11,23 @@ import { RejectIssueDto } from './dto/reject-issue.dto';
 
 const ACTIVE_ISSUE_STATUSES = ['issued', 'partially_returned', 'overdue'];
 
+/**
+ * `status` on the row is never written as 'overdue' — only the Alerts page's
+ * separate live query (expected_return_date < now) ever flagged it. Every
+ * other read of an issue's status must apply the same live check, or the
+ * same issue shows as "Issued" here and "Overdue" on Alerts.
+ */
+function withEffectiveStatus<T extends { status: string; expected_return_date: Date | null }>(issue: T): T {
+  if (
+    (issue.status === 'issued' || issue.status === 'partially_returned') &&
+    issue.expected_return_date &&
+    issue.expected_return_date < new Date()
+  ) {
+    return { ...issue, status: 'overdue' };
+  }
+  return issue;
+}
+
 const ISSUE_DETAIL_INCLUDE = {
   item: { select: { item_id: true, name: true, item_code: true, item_type: true } },
   asset_unit: { select: { asset_unit_id: true, asset_tag: true, status: true } },
@@ -285,7 +302,18 @@ export class IssuesService {
     if (params.item_id) where.item_id = params.item_id;
     if (params.holder_id) where.holder_id = params.holder_id;
     if (params.location_id) where.source_location_id = params.location_id;
-    if (params.status) where.status = params.status;
+    if (params.status === 'overdue') {
+      where.status = { in: ['issued', 'partially_returned'] };
+      where.expected_return_date = { lt: new Date() };
+    } else if (params.status === 'issued' || params.status === 'partially_returned') {
+      // These now mean "not yet overdue" — an issue past its expected return
+      // date displays (and should filter) as 'overdue' instead, see
+      // withEffectiveStatus().
+      where.status = params.status;
+      where.OR = [{ expected_return_date: null }, { expected_return_date: { gte: new Date() } }];
+    } else if (params.status) {
+      where.status = params.status;
+    }
     if (params.approval_status) where.approval_status = params.approval_status;
     if (params.date_from || params.date_to) {
       where.issue_date = {};
@@ -304,13 +332,13 @@ export class IssuesService {
       this.prisma.invAssetIssue.count({ where }),
     ]);
 
-    return { data, pagination: { page, limit, total, totalPages: Math.ceil(total / limit) } };
+    return { data: data.map(withEffectiveStatus), pagination: { page, limit, total, totalPages: Math.ceil(total / limit) } };
   }
 
   async findOne(instituteId: string, id: number) {
     const issue = await this.prisma.invAssetIssue.findFirst({ where: { issue_id: id, institute_id: requireInstituteId(instituteId) }, include: ISSUE_DETAIL_INCLUDE });
     if (!issue) throw new NotFoundException(`Issue #${id} not found`);
-    return issue;
+    return withEffectiveStatus(issue);
   }
 
   private async assertExists(instituteId: string, id: number) {

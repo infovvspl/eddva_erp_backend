@@ -96,7 +96,7 @@ export async function seedFrontOffice(prisma: PrismaClient, instId: string): Pro
         visitor_id: visitor.visitor_id,
         host_employee_id: host.employee_id,
         purpose: pick(['Admission enquiry', 'Fee payment', 'Meeting with teacher', 'Document submission', 'General visit']),
-        badge_number: `V-${String(badgeSeq).padStart(5, '0')}`,
+        badge_number: `V-${instId.slice(0, 8)}-${String(badgeSeq).padStart(5, '0')}`,
         check_in_time: checkInTime,
         check_out_time: stillIn ? null : addDays(checkInTime, 0),
         status: stillIn ? 'checked_in' : 'checked_out',

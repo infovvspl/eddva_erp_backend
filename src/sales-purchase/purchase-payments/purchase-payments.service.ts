@@ -10,6 +10,7 @@ import { SalesPurchaseAuditService } from '../common/sales-purchase-audit.servic
 import { SP_ENTITY } from '../common/sales-purchase-entities';
 import { buildMeta, parsePagination } from '../common/pagination.util';
 import { resolvePaymentStatus } from '../common/payment-status.util';
+import { AutoPostingService } from '../../accounts/auto-posting/auto-posting.service';
 import { CreatePurchasePaymentDto } from './dto/create-purchase-payment.dto';
 import { UpdatePurchasePaymentDto } from './dto/update-purchase-payment.dto';
 import { QueryPurchasePaymentDto } from './dto/query-purchase-payment.dto';
@@ -19,6 +20,7 @@ export class PurchasePaymentsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: SalesPurchaseAuditService,
+    private readonly autoPosting: AutoPostingService,
   ) {}
 
   /**
@@ -87,6 +89,17 @@ export class PurchasePaymentsService {
       action: 'create',
       metadata: { pi_id: dto.pi_id, amount: dto.amount },
     });
+
+    await this.autoPosting.postPurchasePayment({
+      instituteId,
+      paymentId: payment.payment_id,
+      invoiceId: dto.pi_id,
+      invoiceNumber: invoice.invoice_number,
+      paymentDate: payment.payment_date,
+      amount: Number(dto.amount),
+      userId: actorId,
+    });
+
     return payment;
   }
 

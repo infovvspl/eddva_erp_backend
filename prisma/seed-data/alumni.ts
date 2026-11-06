@@ -328,7 +328,11 @@ export async function seedAlumni(prisma: PrismaClient, instId: string): Promise<
     const amount = pick([500, 1000, 1500, 2000, 2500, 5000, 10000, 25000]);
     const isAnonymous = randInt(1, 100) <= 12;
 
-    const receivedAt = status === 'received' ? addDays(donationDate, randInt(0, 2)) : null;
+    // alumni_donations_received_chk requires receipt_number/transaction_ref/
+    // received_at on 'reversed' too, not just 'received' — a reversal is a
+    // donation that was received first and later reversed.
+    const wasReceived = status === 'received' || status === 'reversed';
+    const receivedAt = wasReceived ? addDays(donationDate, randInt(0, 2)) : null;
 
     donationRows.push({
       institute_id: instId,
@@ -340,10 +344,10 @@ export async function seedAlumni(prisma: PrismaClient, instId: string): Promise<
       transaction_ref: `DON-TXN-${instId}-${i + 1}`,
       is_anonymous: isAnonymous,
       status: status as any,
-      receipt_number: status === 'received' ? `RCPT-2026-${String(receiptSeq++).padStart(5, '0')}` : null,
-      receipt_issued_at: status === 'received' ? receivedAt : null,
+      receipt_number: wasReceived ? `RCPT-2026-${String(receiptSeq++).padStart(5, '0')}` : null,
+      receipt_issued_at: wasReceived ? receivedAt : null,
       received_at: receivedAt,
-      received_by: status === 'received' ? SEED_ACTOR : null,
+      received_by: wasReceived ? SEED_ACTOR : null,
       recorded_by: SEED_ACTOR,
     });
   }
@@ -365,7 +369,138 @@ export async function seedAlumni(prisma: PrismaClient, instId: string): Promise<
     });
   }
 
+  // ---- Mentorship (programs, mentor profiles, matches) ---------------------
+  const programDefs = [
+    { name: 'Career Mentorship 2026', startOffset: -120, endOffset: 60, status: 'active' as const },
+    { name: 'Early Career Guidance Program', startOffset: -200, endOffset: -30, status: 'completed' as const },
+    { name: 'Spring 2027 Mentorship Cohort', startOffset: 20, endOffset: 180, status: 'open_for_signup' as const },
+  ];
+  const expertiseOptions = [
+    'Software Engineering', 'Data Science', 'Product Management', 'Finance',
+    'Marketing', 'Entrepreneurship', 'Consulting', 'Higher Studies / Research',
+  ];
+
+  const programIds: Array<{ id: number; status: string }> = [];
+  const existingPrograms = await prisma.alumniMentorshipProgram.count({ where: { institute_id: instId } });
+  if (existingPrograms === 0) for (const def of programDefs) {
+    const program = await prisma.alumniMentorshipProgram.create({
+      data: {
+        institute_id: instId,
+        name: def.name,
+        description: `${def.name} — connecting alumni mentors with mentees.`,
+        start_date: addDays(TODAY, def.startOffset),
+        end_date: addDays(TODAY, def.endOffset),
+        status: def.status,
+        created_by: SEED_ACTOR,
+      },
+    });
+    programIds.push({ id: program.program_id, status: def.status });
+  }
+  if (existingPrograms > 0) {
+    const rows = await prisma.alumniMentorshipProgram.findMany({ where: { institute_id: instId }, select: { program_id: true, status: true } });
+    programIds.push(...rows.map((r) => ({ id: r.program_id, status: r.status })));
+  }
+
+  const MENTOR_COUNT = 12;
+  const mentorPool = shuffle(profileIds).slice(0, MENTOR_COUNT);
+  const mentorIds: number[] = [];
+  const existingMentors = await prisma.alumniMentorProfile.count({ where: { institute_id: instId } });
+  if (existingMentors === 0) for (const alumniId of mentorPool) {
+    const statusRoll = randInt(1, 100);
+    const mentorStatus = statusRoll <= 70 ? 'available' : statusRoll <= 90 ? 'fully_booked' : 'inactive';
+    const mentor = await prisma.alumniMentorProfile.create({
+      data: {
+        institute_id: instId,
+        alumni_id: alumniId,
+        expertise_areas: shuffle(expertiseOptions).slice(0, randInt(1, 3)).map((e) => e.toLowerCase()),
+        max_mentees: randInt(2, 5),
+        status: mentorStatus,
+        bio: 'Happy to share experience and guide students/alumni starting out in this field.',
+        availability_note: mentorStatus === 'available' ? 'Available for monthly check-ins.' : null,
+      },
+    });
+    mentorIds.push(mentor.mentor_id);
+  }
+  if (existingMentors > 0) {
+    const rows = await prisma.alumniMentorProfile.findMany({ where: { institute_id: instId }, select: { mentor_id: true } });
+    mentorIds.push(...rows.map((r) => r.mentor_id));
+  }
+
+  const existingMatches = await prisma.alumniMentorshipMatch.count({ where: { institute_id: instId } });
+  if (existingMatches === 0 && mentorIds.length > 0) for (const prog of programIds) {
+    if (prog.status === 'open_for_signup') continue; // no matches yet — signups haven't closed
+    const matchCount = randInt(4, 8);
+    for (let i = 0; i < matchCount; i++) {
+      const mentorId = pick(mentorIds);
+      const useAlumniMentee = randInt(1, 100) <= 70;
+      const matchedDate = addDays(TODAY, randInt(-100, prog.status === 'completed' ? -31 : -5));
+      const isEnded = prog.status === 'completed' || randInt(1, 100) <= 25;
+      await prisma.alumniMentorshipMatch.create({
+        data: {
+          institute_id: instId,
+          program_id: prog.id,
+          mentor_id: mentorId,
+          mentee_alumni_id: useAlumniMentee ? pick(profileIds.filter((id) => id !== mentorId)) : null,
+          mentee_student_ref: useAlumniMentee ? null : `STU-${instId.slice(0, 8)}-${randInt(1000, 9999)}`,
+          mentee_name: useAlumniMentee ? null : `${pick(FIRST_NAMES)} ${pick(LAST_NAMES)}`,
+          matched_date: matchedDate,
+          status: isEnded ? pick(['completed', 'discontinued'] as const) : 'active',
+          ended_at: isEnded ? addDays(matchedDate, randInt(20, 90)) : null,
+          end_reason: isEnded ? pick(['Program concluded', 'Mentee relocated', 'Goals achieved']) : null,
+          created_by: SEED_ACTOR,
+        },
+      });
+    }
+  }
+
+  // ---- Newsletters + communication logs -------------------------------------
+  const newsletterDefs = [
+    { title: 'Welcome Back, Alumni! — May 2026', offsetDays: -160, status: 'sent' as const },
+    { title: 'Upcoming Reunion & Networking Events', offsetDays: -110, status: 'sent' as const },
+    { title: 'Scholarship Fund Drive Update', offsetDays: -60, status: 'sent' as const },
+    { title: 'Job Opportunities Digest — October', offsetDays: -12, status: 'sent' as const },
+    { title: 'Diwali Alumni Get-Together Invite', offsetDays: 5, status: 'draft' as const },
+  ];
+
+  const existingNewsletters = await prisma.alumniNewsletter.count({ where: { institute_id: instId } });
+  if (existingNewsletters === 0) for (const def of newsletterDefs) {
+    const sentAt = def.status === 'sent' ? addDays(TODAY, def.offsetDays) : null;
+    const recipients = def.status === 'sent' ? shuffle(profileIds).slice(0, randInt(30, profileIds.length)) : [];
+    const newsletter = await prisma.alumniNewsletter.create({
+      data: {
+        institute_id: instId,
+        title: def.title,
+        content: `Dear Alumni,\n\n${def.title}. Stay connected with your alma mater.\n\nBest,\nAlumni Relations Office`,
+        target_segment: { all: true },
+        status: def.status,
+        sent_at: sentAt,
+        sent_by: sentAt ? SEED_ACTOR : null,
+        recipient_count: sentAt ? recipients.length : null,
+        created_by: SEED_ACTOR,
+      },
+    });
+
+    for (const alumniId of recipients) {
+      const r = randInt(1, 100);
+      const logStatus = r <= 85 ? 'sent' : r <= 92 ? 'opened' : r <= 97 ? 'clicked' : 'failed';
+      await prisma.alumniCommunicationLog.create({
+        data: {
+          institute_id: instId,
+          newsletter_id: newsletter.newsletter_id,
+          alumni_id: alumniId,
+          channel: 'email',
+          recipient: `alumni.seed.${alumniId}@inst-demo-alumni.test`,
+          status: logStatus,
+          sent_at: sentAt,
+          opened_at: logStatus === 'opened' || logStatus === 'clicked' ? addDays(sentAt!, randInt(0, 3)) : null,
+          clicked_at: logStatus === 'clicked' ? addDays(sentAt!, randInt(0, 4)) : null,
+          failure_reason: logStatus === 'failed' ? 'Mailbox bounced' : null,
+        },
+      });
+    }
+  }
+
   console.log(
-    `  (alumni) seeded ${PROFILE_COUNT} profiles, ${eventDefs.length} events, ${JOB_COUNT} jobs, ${campaignDefs.length} campaigns, ${DONATION_COUNT} donations`,
+    `  (alumni) seeded ${PROFILE_COUNT} profiles, ${eventDefs.length} events, ${JOB_COUNT} jobs, ${campaignDefs.length} campaigns, ${DONATION_COUNT} donations, ${programDefs.length} mentorship programs, ${MENTOR_COUNT} mentors, ${newsletterDefs.length} newsletters`,
   );
 }

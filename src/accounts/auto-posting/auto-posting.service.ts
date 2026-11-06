@@ -74,6 +74,26 @@ interface TuitionFeePaymentParams {
   userId: string;
 }
 
+interface SalesReceiptParams {
+  instituteId: string;
+  receiptId: number;
+  invoiceId: number;
+  invoiceNumber: string;
+  receiptDate: Date;
+  amount: number;
+  userId: string;
+}
+
+interface PurchasePaymentParams {
+  instituteId: string;
+  paymentId: number;
+  invoiceId: number;
+  invoiceNumber: string;
+  paymentDate: Date;
+  amount: number;
+  userId: string;
+}
+
 interface InventoryPurchaseParams {
   instituteId: string;
   purchaseId: number;
@@ -304,6 +324,65 @@ export class AutoPostingService {
       });
     } catch (err) {
       this.logger.warn(`Auto-posting skipped for Student Fee payment #${params.paymentId}: ${err.message}`);
+      return null;
+    }
+  }
+
+  /**
+   * Cash actually received against a posted sales invoice — this is the step
+   * that was missing even after invoices themselves started posting: an
+   * invoice alone only raises AR (a receivable), never cash. Dr CASH, Cr AR.
+   */
+  async postSalesReceipt(params: SalesReceiptParams) {
+    try {
+      const cashAccountId = await this.accountMappingsService.resolve('CASH', params.instituteId);
+      const arAccountId = await this.accountMappingsService.resolve('AR', params.instituteId);
+
+      return await this.vouchersService.createAndPostAuto({
+        voucherTypeCode: 'RECEIPT',
+        voucherDate: params.receiptDate,
+        narration: `Auto-posted from Sales Receipt #${params.receiptId} against invoice ${params.invoiceNumber}`,
+        referenceNo: `SI-RCPT-${params.receiptId}`,
+        entries: [
+          { accountId: cashAccountId, debitAmount: params.amount, creditAmount: 0 },
+          { accountId: arAccountId, debitAmount: 0, creditAmount: params.amount },
+        ],
+        sourceModule: 'SALES_RECEIPT',
+        sourceReferenceId: String(params.receiptId),
+        instituteId: params.instituteId,
+        userId: params.userId,
+      });
+    } catch (err) {
+      this.logger.warn(`Auto-posting skipped for Sales Receipt #${params.receiptId}: ${err.message}`);
+      return null;
+    }
+  }
+
+  /**
+   * Cash actually paid against a posted purchase invoice — the receiving-end
+   * counterpart of postSalesReceipt(). Dr AP, Cr CASH.
+   */
+  async postPurchasePayment(params: PurchasePaymentParams) {
+    try {
+      const apAccountId = await this.accountMappingsService.resolve('AP', params.instituteId);
+      const cashAccountId = await this.accountMappingsService.resolve('CASH', params.instituteId);
+
+      return await this.vouchersService.createAndPostAuto({
+        voucherTypeCode: 'PAYMENT',
+        voucherDate: params.paymentDate,
+        narration: `Auto-posted from Purchase Payment #${params.paymentId} against invoice ${params.invoiceNumber}`,
+        referenceNo: `PI-PMT-${params.paymentId}`,
+        entries: [
+          { accountId: apAccountId, debitAmount: params.amount, creditAmount: 0 },
+          { accountId: cashAccountId, debitAmount: 0, creditAmount: params.amount },
+        ],
+        sourceModule: 'PURCHASE_PAYMENT',
+        sourceReferenceId: String(params.paymentId),
+        instituteId: params.instituteId,
+        userId: params.userId,
+      });
+    } catch (err) {
+      this.logger.warn(`Auto-posting skipped for Purchase Payment #${params.paymentId}: ${err.message}`);
       return null;
     }
   }

@@ -7,6 +7,20 @@ import { UpdateDriverDto } from './dto/update-driver.dto';
 import { CreateDriverDocumentDto } from './dto/create-driver-document.dto';
 import { AssignVehicleToDriverDto } from './dto/assign-vehicle-to-driver.dto';
 
+/**
+ * `status` is never auto-flipped when a license expires — only an explicit
+ * update() call changes it. A driver whose license has lapsed should still
+ * read 'license_expired' rather than the stale 'active' it was created or
+ * last saved with; on_leave/inactive are left alone since a human already
+ * chose a more specific status for those.
+ */
+function withEffectiveStatus<T extends { status: string; license_expiry: Date }>(driver: T): T {
+  if (driver.status === 'active' && driver.license_expiry < new Date()) {
+    return { ...driver, status: 'license_expired' };
+  }
+  return driver;
+}
+
 @Injectable()
 export class DriversService {
   constructor(
@@ -32,19 +46,20 @@ export class DriversService {
   }
 
   async findAll(instituteId: string, search?: string) {
-    return this.prisma.transportDriver.findMany({
+    const drivers = await this.prisma.transportDriver.findMany({
       where: {
         institute_id: instituteId,
         OR: search ? [{ name: { contains: search, mode: 'insensitive' } }, { license_number: { contains: search, mode: 'insensitive' } }] : undefined,
       },
       orderBy: { name: 'asc' },
     });
+    return drivers.map(withEffectiveStatus);
   }
 
   async findOne(instituteId: string, id: number) {
     const driver = await this.prisma.transportDriver.findFirst({ where: { driver_id: id, institute_id: instituteId } });
     if (!driver) throw new NotFoundException(`Driver #${id} not found`);
-    return driver;
+    return withEffectiveStatus(driver);
   }
 
   async update(instituteId: string, id: number, dto: UpdateDriverDto, actorId?: string) {

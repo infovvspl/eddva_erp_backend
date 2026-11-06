@@ -10,6 +10,7 @@ import { SalesPurchaseAuditService } from '../common/sales-purchase-audit.servic
 import { SP_ENTITY } from '../common/sales-purchase-entities';
 import { buildMeta, parsePagination } from '../common/pagination.util';
 import { resolvePaymentStatus } from '../common/payment-status.util';
+import { AutoPostingService } from '../../accounts/auto-posting/auto-posting.service';
 import { CreateSalesReceiptDto } from './dto/create-sales-receipt.dto';
 import { UpdateSalesReceiptDto } from './dto/update-sales-receipt.dto';
 import { QuerySalesReceiptDto } from './dto/query-sales-receipt.dto';
@@ -19,6 +20,7 @@ export class SalesReceiptsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: SalesPurchaseAuditService,
+    private readonly autoPosting: AutoPostingService,
   ) {}
 
   /** Same atomic conditional-UPDATE guard as purchase payments — see PurchasePaymentsService. */
@@ -80,6 +82,17 @@ export class SalesReceiptsService {
       action: 'create',
       metadata: { si_id: dto.si_id, amount: dto.amount },
     });
+
+    await this.autoPosting.postSalesReceipt({
+      instituteId,
+      receiptId: receipt.receipt_id,
+      invoiceId: dto.si_id,
+      invoiceNumber: invoice.invoice_number,
+      receiptDate: receipt.receipt_date,
+      amount: Number(dto.amount),
+      userId: actorId,
+    });
+
     return receipt;
   }
 

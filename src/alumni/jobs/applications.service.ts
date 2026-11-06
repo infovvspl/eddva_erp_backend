@@ -392,7 +392,7 @@ export class ApplicationsService {
         orderBy: [{ applied_at: 'desc' }, { application_id: 'desc' }],
         skip,
         take,
-        include: { job: { select: JOB_BRIEF } },
+        include: { job: { select: JOB_BRIEF }, applicant: { select: APPLICANT_SELECT } },
       }),
       this.prisma.alumniJobApplication.count({ where }),
     ]);

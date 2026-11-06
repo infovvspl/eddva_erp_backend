@@ -64,7 +64,25 @@ interface Entry {
   narration?: string;
 }
 
+const COST_CENTER_DEFS = ['Administration', 'Academics', 'Hostel', 'Transport', 'Canteen'];
+
+/** Idempotent on its own (unique [instituteId, name]) — kept separate from the
+ * voucher-count guard below so it still runs for institutes that already
+ * have seeded vouchers from an earlier version of this script. */
+async function seedCostCenters(prisma: PrismaClient, instId: string): Promise<void> {
+  for (const name of COST_CENTER_DEFS) {
+    await prisma.costCenter.upsert({
+      where: { instituteId_name: { instituteId: instId, name } },
+      update: {},
+      create: { instituteId: instId, name },
+    });
+  }
+  console.log(`  (accounts) ensured ${COST_CENTER_DEFS.length} cost centers`);
+}
+
 export async function seedAccounts(prisma: PrismaClient, instId: string): Promise<void> {
+  await seedCostCenters(prisma, instId);
+
   const existing = await prisma.voucher.count({ where: { instituteId: instId, sourceModule: SOURCE_MODULE } });
   if (existing >= GUARD_THRESHOLD) {
     console.log(`  (accounts) already has ${existing} seeded vouchers — skipping`);
@@ -140,7 +158,10 @@ export async function seedAccounts(prisma: PrismaClient, instId: string): Promis
         status,
         isAutoPosted: true,
         sourceModule: SOURCE_MODULE,
-        sourceReferenceId: `SEED-${typeCode}-${pad(refCounter, 5)}`,
+        // (sourceModule, sourceReferenceId) is a GLOBAL unique constraint, not
+        // scoped per institute — this must stay unique across every institute
+        // this script has ever seeded, not just within one run.
+        sourceReferenceId: `SEED-${instId.slice(0, 8)}-${typeCode}-${pad(refCounter, 5)}`,
         createdBy: CREATED_BY,
         approvedBy: status === 'POSTED' ? CREATED_BY : undefined,
         postedAt: status === 'POSTED' ? voucherDate : undefined,

@@ -64,7 +64,10 @@ export class LibCatalogService {
       this.prisma.libBook.count({ where }),
     ]);
 
-    return { data, total, page, limit };
+    return {
+      data,
+      pagination: { page, limit, total, totalPages: Math.max(1, Math.ceil(total / limit)) },
+    };
   }
 
   async search(instituteId: string, q: string) {
