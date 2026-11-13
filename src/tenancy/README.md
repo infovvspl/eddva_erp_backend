@@ -100,16 +100,25 @@ Three more things are skipped, for the same reason or because another rule alrea
 
 ## Rollout
 
-### Production ERP (`erp_db`): enforce from day one
+### Production ERP (`erp_db`): `log` until WP1d is deployed and verified, then `enforce`
 
-`erp_db` starts **empty**, and every tenant arrives through `POST /internal/platform/tenants`, so production can run
-`ERP_TENANT_CHECK=enforce` from the start. There is nothing to backfill and no legacy school to lock out.
+`erp_db` starts **empty**, so there is nothing to backfill and no legacy school to lock out. What fills it is
+`POST /internal/platform/tenants`, and **nothing calls that endpoint automatically yet**: `eddva-platform` only publishes
+events to Redis. Delivering tenant changes to the ERP is **WP1d** (see `docs/development-plan.md` in eddva-contracts). Until
+WP1d exists, `enforce` would refuse every tenant that was not registered by hand, and a tenant must be registered *before*
+its first login.
 
-> **Check before relying on this.** Nothing in `eddva-platform` calls the ERP today (it only publishes events to Redis).
-> Something must call this endpoint for every tenant: the WP6 setup script, or a platform-to-ERP sync step. Until it exists,
-> `enforce` means nobody can use the ERP. Also remember a tenant must be registered *before* its first login.
+So, in production:
 
-Production settings: `ERP_TENANT_CHECK=enforce`, `ERP_PLATFORM_SYNC=true`, `PLATFORM_SERVICE_KEY=<24+ characters>`.
+1. Run `ERP_TENANT_CHECK=log` (not `enforce`) until WP1d is deployed. In `log` mode nothing is ever blocked, and the log shows
+   which institutes are not registered yet.
+2. When WP1d is deployed, run `npx ts-node prisma/backfill/erp-tenants-verify.ts` on the production database (it only
+   reads; the database is not local, so it needs `--confirm=<database name>` and prints the host first). It must show
+   **zero missing** (exit code 0).
+3. **Only then** set `ERP_TENANT_CHECK=enforce`. Rollback is changing the variable and restarting.
+
+Production settings meanwhile: `ERP_TENANT_CHECK=log`, `ERP_PLATFORM_SYNC=true` (so the endpoint exists for WP1d and for the
+WP6 setup script, which keeps calling it directly as a fallback), `PLATFORM_SERVICE_KEY=<24+ characters>`.
 
 ### Dev ERP (`erp_demo`): backfill, verify, log mode, then enforce
 
