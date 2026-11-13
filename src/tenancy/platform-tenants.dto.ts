@@ -1,0 +1,31 @@
+import { Type } from 'class-transformer';
+import { ArrayMaxSize, IsArray, IsIn, IsOptional, IsString, IsUUID, Matches, MaxLength, MinLength, ValidateNested } from 'class-validator';
+
+/** Same patterns as contracts/schemas (tenantSlug) and the platform's branch code. */
+export const TENANT_SLUG = /^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$/;
+export const BRANCH_CODE = /^[A-Z0-9_-]{2,16}$/;
+
+export class PlatformBranchDto {
+  /** The branch id in eddva-platform. */
+  @IsUUID() platformBranchId: string;
+  @IsString() @MinLength(2) @MaxLength(120) name: string;
+  @Matches(BRANCH_CODE) code: string;
+  /** CLOSED is final: a closed branch never reopens, and is never deleted. */
+  @IsOptional() @IsIn(['ACTIVE', 'CLOSED']) status?: 'ACTIVE' | 'CLOSED';
+}
+
+/**
+ * Body of POST /internal/platform/tenants: one platform tenant and its branches, in the shape of the platform's
+ * tenant.provisioned event plus the ERP institute id it should be known by (the value of the tenant's ERP link).
+ */
+export class PlatformTenantDto {
+  /** The tenant id in eddva-platform. */
+  @IsUUID() platformTenantId: string;
+  /** The id every ERP table already uses for this institute. */
+  @IsString() @MinLength(1) @MaxLength(128) instituteId: string;
+  @IsOptional() @Matches(TENANT_SLUG) slug?: string;
+  @IsString() @MinLength(2) @MaxLength(120) name: string;
+  @IsIn(['SCHOOL', 'COACHING']) edition: 'SCHOOL' | 'COACHING';
+  @IsIn(['ACTIVE', 'TRIAL', 'SUSPENDED']) status: 'ACTIVE' | 'TRIAL' | 'SUSPENDED';
+  @IsOptional() @IsArray() @ArrayMaxSize(200) @ValidateNested({ each: true }) @Type(() => PlatformBranchDto) branches?: PlatformBranchDto[];
+}
