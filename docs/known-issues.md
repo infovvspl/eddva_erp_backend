@@ -57,3 +57,19 @@ Cause: the service was extended and the spec was not.
   not just what the old test expected.
 
 New work is compared against this baseline: the same 2 failures are expected, and any other failure is new.
+
+## 4. `created_by` can hold a platform reference, not only an ERP user id
+
+Introduced by WP3b (platform tokens). A row written through a platform token stores the token's `sub` in the existing
+`created_by` text column: `lms_coaching:<uuid>`, `lms_school:<uuid>` or `erp:<id>`. Rows written by the ERP's own logins keep
+their own ids (a number or a uuid, never a colon), so the two cannot be mistaken for each other and nothing needed a migration.
+
+- **Any code that resolves `created_by` to a user** (a join, a lookup by id, a "created by" name in a list, an export, a report)
+  **must handle a platform reference before WP3d wires real writes to platform tokens.** Today no route writes one: the only
+  platform-token route is the read-only sample endpoint, so no such row exists yet. After WP3d they will, and a lookup that
+  assumes an ERP user id will silently find nothing or fail.
+- `own` scope (`scopeFilter`) compares `created_by` with the token's `sub` as text. It works for platform-created rows only.
+  A row created in the ERP by a legacy user is never `own` for a platform user, and the other way round.
+- 13 of the 27 Front Office and Admission tables have `created_by`; the other 14 cannot honour `own` (an `own`-only grant shows
+  nothing there). `assigned_to` is an employee id in these tables, not a user reference, so it is not used for `own` either.
+  **Decide (WP3d):** whether to add a nullable `created_by_ref` / `assigned_to_ref` column, or keep the text column.
