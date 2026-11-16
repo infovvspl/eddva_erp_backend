@@ -2,10 +2,11 @@
 # scripts/sync-contract-files.cjs when the contract changes.
 source: eddva-contracts
 branch: feature/wp0-contracts
-commit: 5983e004325e497690f6000b097ccc7240100836
-short: 5983e00
-subject: docs(plan): backlog, the LMS PermissionGuard must run authorize-vectors.json
+commit: bf6c8da161873250f71f23a3cda2a57cd094a89c
+short: bf6c8da
+subject: feat(modules,errors): erp.fees and erp.hr paths confirmed, MODULE_CHECK_UNAVAILABLE (503), WP3c decisions and backlog
 copied: 2026-11-16
 files:
   permission-modules.ts: permissions.yaml, the module and the allowed scopes of every permission key
   authorize-vectors.json: token/authorize-vectors.json, the golden cases (authorize and lists)
+  erp-modules.ts: modules.yaml, the ERP modules and the path the LMS catalogue stores for each
