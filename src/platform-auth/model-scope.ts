@@ -1,0 +1,59 @@
+/**
+ * How each table that scopeFilter() can filter is laid out: which column holds the institute, which holds the branch, and
+ * which hold the person who owns the row (for the `own` scope).
+ *
+ * These are the 27 Front Office and Admission tables that carry both `institute_id` and `branch_id`. A spec reads the Prisma
+ * schema and fails if this table and the schema disagree (a model gains or loses a column, or a new one appears), so a
+ * filter can never name a column that is not there.
+ *
+ * Owner columns. `created_by` holds the ERP's own user id for a row a person made in the ERP, and a platform reference
+ * (`lms_coaching:<uuid>`, `lms_school:<uuid>`, `erp:<id>`) for a row made through a platform token; the two never collide
+ * because the legacy ids contain no colon (see docs/known-issues.md). `assigned_to` is NOT an owner column yet: in these tables
+ * it is an employee id, not a user reference, and stays unusable until the platform user is written there (WP3d).
+ * A table with no owner column cannot honour `own`: a grant whose widest scope is `own` shows nothing in it (fails closed).
+ */
+export interface ModelScope {
+  instituteField: 'institute_id';
+  branchField: 'branch_id';
+  /** Columns holding the platform user reference of the owner. Empty: the table cannot honour `own`. */
+  ownerFields: readonly string[];
+}
+
+const withOwner: ModelScope = { instituteField: 'institute_id', branchField: 'branch_id', ownerFields: ['created_by'] };
+const withoutOwner: ModelScope = { instituteField: 'institute_id', branchField: 'branch_id', ownerFields: [] };
+
+export const MODEL_SCOPES = {
+  // Front Office
+  FrontOfficeDepartment: withoutOwner,
+  FrontOfficeEmployee: withoutOwner,
+  FrontOfficeAvailabilitySlot: withoutOwner,
+  FrontOfficeVisitor: withOwner,
+  FrontOfficeVisitorLog: withOwner,
+  FrontOfficeEnquiry: withOwner,
+  FrontOfficeEnquiryFollowup: withoutOwner,
+  FrontOfficeAppointment: withOwner,
+  FrontOfficeComplaint: withOwner,
+  FrontOfficeComplaintUpdate: withoutOwner,
+  FrontOfficeAttachment: withoutOwner,
+  FrontOfficeNotification: withoutOwner,
+  FrontOfficeDynamicRole: withoutOwner,
+  FrontOfficeUserDynamicRole: withoutOwner,
+  FrontOfficeSsoSession: withoutOwner,
+  // Admission
+  AdmissionAcademicSession: withOwner,
+  AdmissionProgram: withOwner,
+  AdmissionApplicant: withOwner,
+  AdmissionEnquiry: withOwner,
+  AdmissionApplication: withOwner,
+  AdmissionEntranceTest: withOwner,
+  AdmissionMeritList: withOwner,
+  AdmissionFeeStructure: withOwner,
+  AdmissionNotification: withoutOwner,
+  AdmissionDynamicRole: withoutOwner,
+  AdmissionUserDynamicRole: withoutOwner,
+  AdmissionSsoSession: withoutOwner,
+} as const satisfies Record<string, ModelScope>;
+
+export type ScopedModel = keyof typeof MODEL_SCOPES;
+
+export const supportsOwn = (model: ScopedModel): boolean => MODEL_SCOPES[model].ownerFields.length > 0;

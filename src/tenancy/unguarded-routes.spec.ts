@@ -53,13 +53,13 @@ describe('routes with no authenticated user (skipped by the tenant check)', () =
   });
 
   it('every guard in use is one of the known kinds: a new kind forces a decision on whether it authenticates', () => {
-    const known = /(JwtGuard|PermissionsGuard|ViewOnlyGuard)$|^(JwtAuthGuard|StaffSelfServiceGuard|PlatformServiceKeyGuard)$/;
+    const known = /(JwtGuard|PermissionsGuard|ViewOnlyGuard)$|^(JwtAuthGuard|StaffSelfServiceGuard|PlatformServiceKeyGuard|PlatformTokenGuard|PlatformOrLegacyGuardMixin)$/;
     const unknown = [...new Set(routes.flatMap((r) => r.guards))].filter((g) => !known.test(g));
     expect(unknown).toEqual([]);
   });
 
   it('every route that a module auth guard protects is behind one of the 13 JWT guards or the core guard', () => {
-    const authenticating = /(JwtGuard)$|^JwtAuthGuard$/;
+    const authenticating = /(JwtGuard)$|^(JwtAuthGuard|PlatformTokenGuard|PlatformOrLegacyGuardMixin)$/;
     const noAuthGuard = routes.filter((r) => r.guards.length > 0 && !r.guards.some((g) => authenticating.test(g)) && !r.guards.includes('PlatformServiceKeyGuard'));
     // Anything guarded but not by a JWT guard would carry no user for the tenant check to read.
     expect(noAuthGuard.map((r) => `${r.method} ${r.path} [${r.guards.join(', ')}]`)).toEqual([]);
