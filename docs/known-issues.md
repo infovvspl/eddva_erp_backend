@@ -73,3 +73,19 @@ their own ids (a number or a uuid, never a colon), so the two cannot be mistaken
 - 13 of the 27 Front Office and Admission tables have `created_by`; the other 14 cannot honour `own` (an `own`-only grant shows
   nothing there). `assigned_to` is an employee id in these tables, not a user reference, so it is not used for `own` either.
   **Decide (WP3d):** whether to add a nullable `created_by_ref` / `assigned_to_ref` column, or keep the text column.
+
+## 5. Module licences (WP3c): the LMS catalogue and the schools' assignments are not ready for `enforce`
+
+`ERP_MODULE_LICENCE` (off, log, enforce) checks every request against the modules an institute has bought (`src/module-licence/README.md`).
+Nothing in the LMS enforced modules before, so switching on `enforce` is new for every school. What has to be true first:
+
+- **An institute with no module assigned in the LMS has an empty list and would lose every module.** Run `log` for an agreed window and read the
+  `would be refused` line of the 5-minute summary; assign the modules in the LMS until it is empty.
+- **`/staff` (erp.hr) and `/student-fees` (erp.fees) are not in the LMS catalogue** (`school_erp_modules`, `seed-erp-modules.ts`), so the ERP does not
+  gate them for old-style logins (`UNLISTED_IN_LMS_CATALOGUE` in `module-map.ts`); platform tokens always need them in `mods`. `log` mode counts their
+  usage per institute (`not gated (module not in the LMS catalogue)`) so the schools to assign are known. **To do:** add both paths to the LMS catalogue,
+  assign them, then delete the two lines. Backlog entry: `eddva-contracts/docs/development-plan.md`, "WP3c follow-up".
+- The LMS list is cached 5 minutes per institute; a module bought or removed in the LMS reaches the ERP within that time (and up to 24 hours old copies
+  are used while the LMS is down). A 503 `MODULE_CHECK_UNAVAILABLE` means no list could be had at all.
+- A new controller must be mapped to a module (or listed as exempt) in `module-map.ts` and `src/module-licence/README.md`; a test fails otherwise, and
+  `enforce` refuses an unmapped route.
