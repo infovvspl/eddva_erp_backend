@@ -26,6 +26,7 @@
 - `erp_tenants` / `erp_branches` are the registry (own ids, nullable `platform_tenant_id`). `branch_id` on the 27 Front Office and Admission tables holds an `ErpBranch.id`, not a platform branch id.
 - Never read another product's database. Talk to the LMS through its internal API (`INTERNAL_API_KEY`) or use a platform token.
 - Permission keys come from `../eddva-contracts/permissions.yaml`. Never invent one; add it to the contracts first.
+- Any data filter derived from permissions (scope, branch, tenant) must have a real-database test, not only mocks. An empty OR must never widen access (Prisma ignores an empty `OR` nested in an `AND` and returns every row: use an explicit empty `in` instead; found in the ERP, WP3b).
 
 ## Contracts
 - Source of truth: `../eddva-contracts` (sibling checkout): `openapi/platform.v1.yaml`, `token/platform-token.md` (WP3b: `aud` `erp`, grants per branch, `*:all` limited by `mods`), `events/`, `schemas/`.
