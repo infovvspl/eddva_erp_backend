@@ -1,0 +1,1450 @@
+{
+  "version": 1,
+  "description": "Golden cases for authorize() and for list visibility. Every verifier runs all of them against its own code. Keys are real keys of permissions.yaml (erp.sample.view belongs to erp.front_office, lms.sample.view to lms.core, platform.* is always on). A, B and C are branch ids.",
+  "authorize": [
+    {
+      "name": "a key held at branch scope is allowed in that branch",
+      "mods": [
+        "erp.front_office"
+      ],
+      "grants": [
+        {
+          "b": [
+            "a3f5c9d2-7e14-4b86-90ac-1d2e3f4a5b6c"
+          ],
+          "p": [
+            "erp.sample.view:branch"
+          ]
+        }
+      ],
+      "request": {
+        "key": "erp.sample.view",
+        "requiredScope": "branch",
+        "branchId": "a3f5c9d2-7e14-4b86-90ac-1d2e3f4a5b6c"
+      },
+      "expect": {
+        "allowed": true,
+        "effectiveScope": "branch"
+      }
+    },
+    {
+      "name": "the same grant gives nothing in another branch",
+      "mods": [
+        "erp.front_office"
+      ],
+      "grants": [
+        {
+          "b": [
+            "a3f5c9d2-7e14-4b86-90ac-1d2e3f4a5b6c"
+          ],
+          "p": [
+            "erp.sample.view:branch"
+          ]
+        }
+      ],
+      "request": {
+        "key": "erp.sample.view",
+        "requiredScope": "branch",
+        "branchId": "d81b3e60-95fa-4a2c-b7d4-8c0e6f1a2b39"
+      },
+      "expect": {
+        "allowed": false,
+        "code": "PERMISSION_DENIED"
+      }
+    },
+    {
+      "name": "Sales Executive (own) in A and Branch Admin (branch) in B: in A, own is allowed",
+      "mods": [
+        "erp.front_office"
+      ],
+      "grants": [
+        {
+          "b": [
+            "a3f5c9d2-7e14-4b86-90ac-1d2e3f4a5b6c"
+          ],
+          "p": [
+            "erp.sample.view:own"
+          ]
+        },
+        {
+          "b": [
+            "d81b3e60-95fa-4a2c-b7d4-8c0e6f1a2b39"
+          ],
+          "p": [
+            "erp.sample.view:branch"
+          ]
+        }
+      ],
+      "request": {
+        "key": "erp.sample.view",
+        "requiredScope": "own",
+        "branchId": "a3f5c9d2-7e14-4b86-90ac-1d2e3f4a5b6c"
+      },
+      "expect": {
+        "allowed": true,
+        "effectiveScope": "own"
+      }
+    },
+    {
+      "name": "Sales Executive in A and Branch Admin in B: in A the admin level (branch) is DENIED",
+      "mods": [
+        "erp.front_office"
+      ],
+      "grants": [
+        {
+          "b": [
+            "a3f5c9d2-7e14-4b86-90ac-1d2e3f4a5b6c"
+          ],
+          "p": [
+            "erp.sample.view:own"
+          ]
+        },
+        {
+          "b": [
+            "d81b3e60-95fa-4a2c-b7d4-8c0e6f1a2b39"
+          ],
+          "p": [
+            "erp.sample.view:branch"
+          ]
+        }
+      ],
+      "request": {
+        "key": "erp.sample.view",
+        "requiredScope": "branch",
+        "branchId": "a3f5c9d2-7e14-4b86-90ac-1d2e3f4a5b6c"
+      },
+      "expect": {
+        "allowed": false,
+        "code": "PERMISSION_DENIED"
+      }
+    },
+    {
+      "name": "Sales Executive in A and Branch Admin in B: in B the admin level (branch) is allowed",
+      "mods": [
+        "erp.front_office"
+      ],
+      "grants": [
+        {
+          "b": [
+            "a3f5c9d2-7e14-4b86-90ac-1d2e3f4a5b6c"
+          ],
+          "p": [
+            "erp.sample.view:own"
+          ]
+        },
+        {
+          "b": [
+            "d81b3e60-95fa-4a2c-b7d4-8c0e6f1a2b39"
+          ],
+          "p": [
+            "erp.sample.view:branch"
+          ]
+        }
+      ],
+      "request": {
+        "key": "erp.sample.view",
+        "requiredScope": "branch",
+        "branchId": "d81b3e60-95fa-4a2c-b7d4-8c0e6f1a2b39"
+      },
+      "expect": {
+        "allowed": true,
+        "effectiveScope": "branch"
+      }
+    },
+    {
+      "name": "Sales Executive in A and Branch Admin in B: in a third branch nothing is allowed",
+      "mods": [
+        "erp.front_office"
+      ],
+      "grants": [
+        {
+          "b": [
+            "a3f5c9d2-7e14-4b86-90ac-1d2e3f4a5b6c"
+          ],
+          "p": [
+            "erp.sample.view:own"
+          ]
+        },
+        {
+          "b": [
+            "d81b3e60-95fa-4a2c-b7d4-8c0e6f1a2b39"
+          ],
+          "p": [
+            "erp.sample.view:branch"
+          ]
+        }
+      ],
+      "request": {
+        "key": "erp.sample.view",
+        "requiredScope": "own",
+        "branchId": "3c9f1e2a-6b7d-4c8e-9a1b-2d3e4f5a6b7c"
+      },
+      "expect": {
+        "allowed": false,
+        "code": "PERMISSION_DENIED"
+      }
+    },
+    {
+      "name": "a narrower scope than the request needs is denied",
+      "mods": [
+        "erp.front_office"
+      ],
+      "grants": [
+        {
+          "b": [
+            "a3f5c9d2-7e14-4b86-90ac-1d2e3f4a5b6c"
+          ],
+          "p": [
+            "erp.sample.view:branch"
+          ]
+        }
+      ],
+      "request": {
+        "key": "erp.sample.view",
+        "requiredScope": "all",
+        "branchId": "a3f5c9d2-7e14-4b86-90ac-1d2e3f4a5b6c"
+      },
+      "expect": {
+        "allowed": false,
+        "code": "PERMISSION_DENIED"
+      }
+    },
+    {
+      "name": "the widest scope among the kept grants wins",
+      "mods": [
+        "erp.front_office"
+      ],
+      "grants": [
+        {
+          "b": [
+            "a3f5c9d2-7e14-4b86-90ac-1d2e3f4a5b6c"
+          ],
+          "p": [
+            "erp.sample.view:own"
+          ]
+        },
+        {
+          "b": [
+            "*"
+          ],
+          "p": [
+            "erp.sample.view:branch"
+          ]
+        }
+      ],
+      "request": {
+        "key": "erp.sample.view",
+        "requiredScope": "branch",
+        "branchId": "a3f5c9d2-7e14-4b86-90ac-1d2e3f4a5b6c"
+      },
+      "expect": {
+        "allowed": true,
+        "effectiveScope": "branch"
+      }
+    },
+    {
+      "name": "own with every branch, asked for one branch",
+      "mods": [
+        "erp.front_office"
+      ],
+      "grants": [
+        {
+          "b": [
+            "*"
+          ],
+          "p": [
+            "erp.sample.view:own"
+          ]
+        }
+      ],
+      "request": {
+        "key": "erp.sample.view",
+        "requiredScope": "own",
+        "branchId": "a3f5c9d2-7e14-4b86-90ac-1d2e3f4a5b6c"
+      },
+      "expect": {
+        "allowed": true,
+        "effectiveScope": "own"
+      }
+    },
+    {
+      "name": "a tenant-level record (no branch) needs a grant for \"*\": specific branches are not enough",
+      "mods": [
+        "erp.front_office"
+      ],
+      "grants": [
+        {
+          "b": [
+            "a3f5c9d2-7e14-4b86-90ac-1d2e3f4a5b6c"
+          ],
+          "p": [
+            "erp.sample.view:all"
+          ]
+        }
+      ],
+      "request": {
+        "key": "erp.sample.view",
+        "requiredScope": "all",
+        "branchId": null
+      },
+      "expect": {
+        "allowed": false,
+        "code": "PERMISSION_DENIED"
+      }
+    },
+    {
+      "name": "a tenant-level record is reached by all in a grant for \"*\"",
+      "mods": [
+        "erp.front_office"
+      ],
+      "grants": [
+        {
+          "b": [
+            "*"
+          ],
+          "p": [
+            "erp.sample.view:all"
+          ]
+        }
+      ],
+      "request": {
+        "key": "erp.sample.view",
+        "requiredScope": "all",
+        "branchId": null
+      },
+      "expect": {
+        "allowed": true,
+        "effectiveScope": "all"
+      }
+    },
+    {
+      "name": "a tenant-level record is not reached by branch scope even with \"*\"",
+      "mods": [
+        "erp.front_office"
+      ],
+      "grants": [
+        {
+          "b": [
+            "*"
+          ],
+          "p": [
+            "erp.sample.view:branch"
+          ]
+        }
+      ],
+      "request": {
+        "key": "erp.sample.view",
+        "requiredScope": "all",
+        "branchId": null
+      },
+      "expect": {
+        "allowed": false,
+        "code": "PERMISSION_DENIED"
+      }
+    },
+    {
+      "name": "no grants at all (a user with no role) is denied",
+      "mods": [
+        "erp.front_office"
+      ],
+      "grants": [],
+      "request": {
+        "key": "erp.sample.view",
+        "requiredScope": "own",
+        "branchId": "a3f5c9d2-7e14-4b86-90ac-1d2e3f4a5b6c"
+      },
+      "expect": {
+        "allowed": false,
+        "code": "PERMISSION_DENIED"
+      }
+    },
+    {
+      "name": "wildcard *:all is limited by mods: the module is not bought, so MODULE_NOT_LICENSED",
+      "mods": [],
+      "grants": [
+        {
+          "b": [
+            "*"
+          ],
+          "p": [
+            "*:all"
+          ]
+        }
+      ],
+      "request": {
+        "key": "erp.sample.view",
+        "requiredScope": "all",
+        "branchId": "a3f5c9d2-7e14-4b86-90ac-1d2e3f4a5b6c"
+      },
+      "expect": {
+        "allowed": false,
+        "code": "MODULE_NOT_LICENSED"
+      }
+    },
+    {
+      "name": "wildcard *:all with the module bought is allowed",
+      "mods": [
+        "erp.front_office"
+      ],
+      "grants": [
+        {
+          "b": [
+            "*"
+          ],
+          "p": [
+            "*:all"
+          ]
+        }
+      ],
+      "request": {
+        "key": "erp.sample.view",
+        "requiredScope": "all",
+        "branchId": "a3f5c9d2-7e14-4b86-90ac-1d2e3f4a5b6c"
+      },
+      "expect": {
+        "allowed": true,
+        "effectiveScope": "all"
+      }
+    },
+    {
+      "name": "wildcard *:all never reaches a module that is not bought, even when another one is",
+      "mods": [
+        "lms.core"
+      ],
+      "grants": [
+        {
+          "b": [
+            "*"
+          ],
+          "p": [
+            "*:all"
+          ]
+        }
+      ],
+      "request": {
+        "key": "erp.sample.view",
+        "requiredScope": "all",
+        "branchId": "a3f5c9d2-7e14-4b86-90ac-1d2e3f4a5b6c"
+      },
+      "expect": {
+        "allowed": false,
+        "code": "MODULE_NOT_LICENSED"
+      }
+    },
+    {
+      "name": "an explicit key of a module that is not bought is MODULE_NOT_LICENSED",
+      "mods": [
+        "lms.core"
+      ],
+      "grants": [
+        {
+          "b": [
+            "a3f5c9d2-7e14-4b86-90ac-1d2e3f4a5b6c"
+          ],
+          "p": [
+            "erp.sample.view:own"
+          ]
+        }
+      ],
+      "request": {
+        "key": "erp.sample.view",
+        "requiredScope": "own",
+        "branchId": "a3f5c9d2-7e14-4b86-90ac-1d2e3f4a5b6c"
+      },
+      "expect": {
+        "allowed": false,
+        "code": "MODULE_NOT_LICENSED"
+      }
+    },
+    {
+      "name": "the always-on platform module needs no entry in mods",
+      "mods": [],
+      "grants": [
+        {
+          "b": [
+            "*"
+          ],
+          "p": [
+            "platform.role.view:all"
+          ]
+        }
+      ],
+      "request": {
+        "key": "platform.role.view",
+        "requiredScope": "all",
+        "branchId": null
+      },
+      "expect": {
+        "allowed": true,
+        "effectiveScope": "all"
+      }
+    },
+    {
+      "name": "a platform key at branch scope is allowed in its branch with empty mods",
+      "mods": [],
+      "grants": [
+        {
+          "b": [
+            "a3f5c9d2-7e14-4b86-90ac-1d2e3f4a5b6c"
+          ],
+          "p": [
+            "platform.role.view:branch"
+          ]
+        }
+      ],
+      "request": {
+        "key": "platform.role.view",
+        "requiredScope": "branch",
+        "branchId": "a3f5c9d2-7e14-4b86-90ac-1d2e3f4a5b6c"
+      },
+      "expect": {
+        "allowed": true,
+        "effectiveScope": "branch"
+      }
+    },
+    {
+      "name": "a prefix wildcard covers the keys under it (erp.*)",
+      "mods": [
+        "erp.front_office"
+      ],
+      "grants": [
+        {
+          "b": [
+            "*"
+          ],
+          "p": [
+            "erp.*:branch"
+          ]
+        }
+      ],
+      "request": {
+        "key": "erp.sample.view",
+        "requiredScope": "branch",
+        "branchId": "a3f5c9d2-7e14-4b86-90ac-1d2e3f4a5b6c"
+      },
+      "expect": {
+        "allowed": true,
+        "effectiveScope": "branch"
+      }
+    },
+    {
+      "name": "a prefix wildcard does not cover another prefix (erp.* does not give lms.*)",
+      "mods": [
+        "lms.core",
+        "erp.front_office"
+      ],
+      "grants": [
+        {
+          "b": [
+            "*"
+          ],
+          "p": [
+            "erp.*:branch"
+          ]
+        }
+      ],
+      "request": {
+        "key": "lms.sample.view",
+        "requiredScope": "own",
+        "branchId": "a3f5c9d2-7e14-4b86-90ac-1d2e3f4a5b6c"
+      },
+      "expect": {
+        "allowed": false,
+        "code": "PERMISSION_DENIED"
+      }
+    },
+    {
+      "name": "a prefix wildcard is limited by mods too",
+      "mods": [],
+      "grants": [
+        {
+          "b": [
+            "*"
+          ],
+          "p": [
+            "erp.*:all"
+          ]
+        }
+      ],
+      "request": {
+        "key": "erp.sample.view",
+        "requiredScope": "all",
+        "branchId": "a3f5c9d2-7e14-4b86-90ac-1d2e3f4a5b6c"
+      },
+      "expect": {
+        "allowed": false,
+        "code": "MODULE_NOT_LICENSED"
+      }
+    },
+    {
+      "name": "unknown key: a key nobody defined is denied even with *:all",
+      "mods": [
+        "erp.front_office"
+      ],
+      "grants": [
+        {
+          "b": [
+            "*"
+          ],
+          "p": [
+            "*:all"
+          ]
+        }
+      ],
+      "request": {
+        "key": "erp.nothing.view",
+        "requiredScope": "own",
+        "branchId": "a3f5c9d2-7e14-4b86-90ac-1d2e3f4a5b6c"
+      },
+      "expect": {
+        "allowed": false,
+        "code": "PERMISSION_DENIED"
+      }
+    },
+    {
+      "name": "team is reserved: a team entry never grants anything",
+      "mods": [
+        "erp.front_office"
+      ],
+      "grants": [
+        {
+          "b": [
+            "a3f5c9d2-7e14-4b86-90ac-1d2e3f4a5b6c"
+          ],
+          "p": [
+            "erp.sample.view:team"
+          ]
+        }
+      ],
+      "request": {
+        "key": "erp.sample.view",
+        "requiredScope": "own",
+        "branchId": "a3f5c9d2-7e14-4b86-90ac-1d2e3f4a5b6c"
+      },
+      "expect": {
+        "allowed": false,
+        "code": "PERMISSION_DENIED"
+      }
+    },
+    {
+      "name": "team is ignored next to a real entry: the enforced scope is used",
+      "mods": [
+        "erp.front_office"
+      ],
+      "grants": [
+        {
+          "b": [
+            "a3f5c9d2-7e14-4b86-90ac-1d2e3f4a5b6c"
+          ],
+          "p": [
+            "erp.sample.view:team",
+            "erp.sample.view:own"
+          ]
+        }
+      ],
+      "request": {
+        "key": "erp.sample.view",
+        "requiredScope": "own",
+        "branchId": "a3f5c9d2-7e14-4b86-90ac-1d2e3f4a5b6c"
+      },
+      "expect": {
+        "allowed": true,
+        "effectiveScope": "own"
+      }
+    },
+    {
+      "name": "team never counts as branch: asking for branch with only team is denied",
+      "mods": [
+        "erp.front_office"
+      ],
+      "grants": [
+        {
+          "b": [
+            "a3f5c9d2-7e14-4b86-90ac-1d2e3f4a5b6c"
+          ],
+          "p": [
+            "erp.sample.view:team"
+          ]
+        }
+      ],
+      "request": {
+        "key": "erp.sample.view",
+        "requiredScope": "branch",
+        "branchId": "a3f5c9d2-7e14-4b86-90ac-1d2e3f4a5b6c"
+      },
+      "expect": {
+        "allowed": false,
+        "code": "PERMISSION_DENIED"
+      }
+    },
+    {
+      "name": "grants for the key in a branch the record is not in do not count for a tenant-level request",
+      "mods": [
+        "erp.front_office"
+      ],
+      "grants": [
+        {
+          "b": [
+            "a3f5c9d2-7e14-4b86-90ac-1d2e3f4a5b6c"
+          ],
+          "p": [
+            "erp.sample.view:branch"
+          ]
+        }
+      ],
+      "request": {
+        "key": "erp.sample.view",
+        "requiredScope": "branch",
+        "branchId": null
+      },
+      "expect": {
+        "allowed": false,
+        "code": "PERMISSION_DENIED"
+      }
+    },
+    {
+      "name": "two grants for one branch: the widest of them wins",
+      "mods": [
+        "erp.front_office"
+      ],
+      "grants": [
+        {
+          "b": [
+            "a3f5c9d2-7e14-4b86-90ac-1d2e3f4a5b6c"
+          ],
+          "p": [
+            "erp.sample.view:own"
+          ]
+        },
+        {
+          "b": [
+            "a3f5c9d2-7e14-4b86-90ac-1d2e3f4a5b6c",
+            "d81b3e60-95fa-4a2c-b7d4-8c0e6f1a2b39"
+          ],
+          "p": [
+            "erp.sample.view:all"
+          ]
+        }
+      ],
+      "request": {
+        "key": "erp.sample.view",
+        "requiredScope": "all",
+        "branchId": "a3f5c9d2-7e14-4b86-90ac-1d2e3f4a5b6c"
+      },
+      "expect": {
+        "allowed": true,
+        "effectiveScope": "all"
+      }
+    }
+  ],
+  "lists": [
+    {
+      "name": "own in A: the records the user created or is assigned to, in A only",
+      "sub": "lms_coaching:6f1c2d0e-3b7a-4c58-9e21-5a4d7b8c9f10",
+      "mods": [
+        "erp.front_office"
+      ],
+      "grants": [
+        {
+          "b": [
+            "a3f5c9d2-7e14-4b86-90ac-1d2e3f4a5b6c"
+          ],
+          "p": [
+            "erp.sample.view:own"
+          ]
+        }
+      ],
+      "key": "erp.sample.view",
+      "records": [
+        {
+          "id": "r1",
+          "branchId": "a3f5c9d2-7e14-4b86-90ac-1d2e3f4a5b6c",
+          "createdBy": "lms_coaching:6f1c2d0e-3b7a-4c58-9e21-5a4d7b8c9f10",
+          "assignedTo": null
+        },
+        {
+          "id": "r2",
+          "branchId": "a3f5c9d2-7e14-4b86-90ac-1d2e3f4a5b6c",
+          "createdBy": "lms_coaching:2e7b4c18-9d3a-4f60-a5e1-7c8d9e0f1a2b",
+          "assignedTo": null
+        },
+        {
+          "id": "r3",
+          "branchId": "d81b3e60-95fa-4a2c-b7d4-8c0e6f1a2b39",
+          "createdBy": "lms_coaching:6f1c2d0e-3b7a-4c58-9e21-5a4d7b8c9f10",
+          "assignedTo": null
+        },
+        {
+          "id": "r4",
+          "branchId": null,
+          "createdBy": "lms_coaching:6f1c2d0e-3b7a-4c58-9e21-5a4d7b8c9f10",
+          "assignedTo": null
+        },
+        {
+          "id": "r5",
+          "branchId": "a3f5c9d2-7e14-4b86-90ac-1d2e3f4a5b6c",
+          "createdBy": "lms_coaching:2e7b4c18-9d3a-4f60-a5e1-7c8d9e0f1a2b",
+          "assignedTo": "lms_coaching:6f1c2d0e-3b7a-4c58-9e21-5a4d7b8c9f10"
+        }
+      ],
+      "expectVisible": [
+        "r1",
+        "r5"
+      ]
+    },
+    {
+      "name": "branch in A: every record of A, no other branch, no branchless record",
+      "sub": "lms_coaching:6f1c2d0e-3b7a-4c58-9e21-5a4d7b8c9f10",
+      "mods": [
+        "erp.front_office"
+      ],
+      "grants": [
+        {
+          "b": [
+            "a3f5c9d2-7e14-4b86-90ac-1d2e3f4a5b6c"
+          ],
+          "p": [
+            "erp.sample.view:branch"
+          ]
+        }
+      ],
+      "key": "erp.sample.view",
+      "records": [
+        {
+          "id": "r1",
+          "branchId": "a3f5c9d2-7e14-4b86-90ac-1d2e3f4a5b6c",
+          "createdBy": "lms_coaching:6f1c2d0e-3b7a-4c58-9e21-5a4d7b8c9f10",
+          "assignedTo": null
+        },
+        {
+          "id": "r2",
+          "branchId": "a3f5c9d2-7e14-4b86-90ac-1d2e3f4a5b6c",
+          "createdBy": "lms_coaching:2e7b4c18-9d3a-4f60-a5e1-7c8d9e0f1a2b",
+          "assignedTo": null
+        },
+        {
+          "id": "r3",
+          "branchId": "d81b3e60-95fa-4a2c-b7d4-8c0e6f1a2b39",
+          "createdBy": "lms_coaching:6f1c2d0e-3b7a-4c58-9e21-5a4d7b8c9f10",
+          "assignedTo": null
+        },
+        {
+          "id": "r4",
+          "branchId": null,
+          "createdBy": "lms_coaching:6f1c2d0e-3b7a-4c58-9e21-5a4d7b8c9f10",
+          "assignedTo": null
+        },
+        {
+          "id": "r5",
+          "branchId": "a3f5c9d2-7e14-4b86-90ac-1d2e3f4a5b6c",
+          "createdBy": "lms_coaching:2e7b4c18-9d3a-4f60-a5e1-7c8d9e0f1a2b",
+          "assignedTo": "lms_coaching:6f1c2d0e-3b7a-4c58-9e21-5a4d7b8c9f10"
+        }
+      ],
+      "expectVisible": [
+        "r1",
+        "r2",
+        "r5"
+      ]
+    },
+    {
+      "name": "branch with \"*\": every record that has a branch, not the branchless one",
+      "sub": "lms_coaching:6f1c2d0e-3b7a-4c58-9e21-5a4d7b8c9f10",
+      "mods": [
+        "erp.front_office"
+      ],
+      "grants": [
+        {
+          "b": [
+            "*"
+          ],
+          "p": [
+            "erp.sample.view:branch"
+          ]
+        }
+      ],
+      "key": "erp.sample.view",
+      "records": [
+        {
+          "id": "r1",
+          "branchId": "a3f5c9d2-7e14-4b86-90ac-1d2e3f4a5b6c",
+          "createdBy": "lms_coaching:6f1c2d0e-3b7a-4c58-9e21-5a4d7b8c9f10",
+          "assignedTo": null
+        },
+        {
+          "id": "r2",
+          "branchId": "a3f5c9d2-7e14-4b86-90ac-1d2e3f4a5b6c",
+          "createdBy": "lms_coaching:2e7b4c18-9d3a-4f60-a5e1-7c8d9e0f1a2b",
+          "assignedTo": null
+        },
+        {
+          "id": "r3",
+          "branchId": "d81b3e60-95fa-4a2c-b7d4-8c0e6f1a2b39",
+          "createdBy": "lms_coaching:6f1c2d0e-3b7a-4c58-9e21-5a4d7b8c9f10",
+          "assignedTo": null
+        },
+        {
+          "id": "r4",
+          "branchId": null,
+          "createdBy": "lms_coaching:6f1c2d0e-3b7a-4c58-9e21-5a4d7b8c9f10",
+          "assignedTo": null
+        },
+        {
+          "id": "r5",
+          "branchId": "a3f5c9d2-7e14-4b86-90ac-1d2e3f4a5b6c",
+          "createdBy": "lms_coaching:2e7b4c18-9d3a-4f60-a5e1-7c8d9e0f1a2b",
+          "assignedTo": "lms_coaching:6f1c2d0e-3b7a-4c58-9e21-5a4d7b8c9f10"
+        }
+      ],
+      "expectVisible": [
+        "r1",
+        "r2",
+        "r3",
+        "r5"
+      ]
+    },
+    {
+      "name": "all with \"*\": every record of the tenant, including the branchless one",
+      "sub": "lms_coaching:6f1c2d0e-3b7a-4c58-9e21-5a4d7b8c9f10",
+      "mods": [
+        "erp.front_office"
+      ],
+      "grants": [
+        {
+          "b": [
+            "*"
+          ],
+          "p": [
+            "erp.sample.view:all"
+          ]
+        }
+      ],
+      "key": "erp.sample.view",
+      "records": [
+        {
+          "id": "r1",
+          "branchId": "a3f5c9d2-7e14-4b86-90ac-1d2e3f4a5b6c",
+          "createdBy": "lms_coaching:6f1c2d0e-3b7a-4c58-9e21-5a4d7b8c9f10",
+          "assignedTo": null
+        },
+        {
+          "id": "r2",
+          "branchId": "a3f5c9d2-7e14-4b86-90ac-1d2e3f4a5b6c",
+          "createdBy": "lms_coaching:2e7b4c18-9d3a-4f60-a5e1-7c8d9e0f1a2b",
+          "assignedTo": null
+        },
+        {
+          "id": "r3",
+          "branchId": "d81b3e60-95fa-4a2c-b7d4-8c0e6f1a2b39",
+          "createdBy": "lms_coaching:6f1c2d0e-3b7a-4c58-9e21-5a4d7b8c9f10",
+          "assignedTo": null
+        },
+        {
+          "id": "r4",
+          "branchId": null,
+          "createdBy": "lms_coaching:6f1c2d0e-3b7a-4c58-9e21-5a4d7b8c9f10",
+          "assignedTo": null
+        },
+        {
+          "id": "r5",
+          "branchId": "a3f5c9d2-7e14-4b86-90ac-1d2e3f4a5b6c",
+          "createdBy": "lms_coaching:2e7b4c18-9d3a-4f60-a5e1-7c8d9e0f1a2b",
+          "assignedTo": "lms_coaching:6f1c2d0e-3b7a-4c58-9e21-5a4d7b8c9f10"
+        }
+      ],
+      "expectVisible": [
+        "r1",
+        "r2",
+        "r3",
+        "r4",
+        "r5"
+      ]
+    },
+    {
+      "name": "all in specific branches means branch: the branchless record stays out",
+      "sub": "lms_coaching:6f1c2d0e-3b7a-4c58-9e21-5a4d7b8c9f10",
+      "mods": [
+        "erp.front_office"
+      ],
+      "grants": [
+        {
+          "b": [
+            "a3f5c9d2-7e14-4b86-90ac-1d2e3f4a5b6c"
+          ],
+          "p": [
+            "erp.sample.view:all"
+          ]
+        }
+      ],
+      "key": "erp.sample.view",
+      "records": [
+        {
+          "id": "r1",
+          "branchId": "a3f5c9d2-7e14-4b86-90ac-1d2e3f4a5b6c",
+          "createdBy": "lms_coaching:6f1c2d0e-3b7a-4c58-9e21-5a4d7b8c9f10",
+          "assignedTo": null
+        },
+        {
+          "id": "r2",
+          "branchId": "a3f5c9d2-7e14-4b86-90ac-1d2e3f4a5b6c",
+          "createdBy": "lms_coaching:2e7b4c18-9d3a-4f60-a5e1-7c8d9e0f1a2b",
+          "assignedTo": null
+        },
+        {
+          "id": "r3",
+          "branchId": "d81b3e60-95fa-4a2c-b7d4-8c0e6f1a2b39",
+          "createdBy": "lms_coaching:6f1c2d0e-3b7a-4c58-9e21-5a4d7b8c9f10",
+          "assignedTo": null
+        },
+        {
+          "id": "r4",
+          "branchId": null,
+          "createdBy": "lms_coaching:6f1c2d0e-3b7a-4c58-9e21-5a4d7b8c9f10",
+          "assignedTo": null
+        },
+        {
+          "id": "r5",
+          "branchId": "a3f5c9d2-7e14-4b86-90ac-1d2e3f4a5b6c",
+          "createdBy": "lms_coaching:2e7b4c18-9d3a-4f60-a5e1-7c8d9e0f1a2b",
+          "assignedTo": "lms_coaching:6f1c2d0e-3b7a-4c58-9e21-5a4d7b8c9f10"
+        }
+      ],
+      "expectVisible": [
+        "r1",
+        "r2",
+        "r5"
+      ]
+    },
+    {
+      "name": "own with \"*\": own records in every branch, not the branchless one",
+      "sub": "lms_coaching:6f1c2d0e-3b7a-4c58-9e21-5a4d7b8c9f10",
+      "mods": [
+        "erp.front_office"
+      ],
+      "grants": [
+        {
+          "b": [
+            "*"
+          ],
+          "p": [
+            "erp.sample.view:own"
+          ]
+        }
+      ],
+      "key": "erp.sample.view",
+      "records": [
+        {
+          "id": "r1",
+          "branchId": "a3f5c9d2-7e14-4b86-90ac-1d2e3f4a5b6c",
+          "createdBy": "lms_coaching:6f1c2d0e-3b7a-4c58-9e21-5a4d7b8c9f10",
+          "assignedTo": null
+        },
+        {
+          "id": "r2",
+          "branchId": "a3f5c9d2-7e14-4b86-90ac-1d2e3f4a5b6c",
+          "createdBy": "lms_coaching:2e7b4c18-9d3a-4f60-a5e1-7c8d9e0f1a2b",
+          "assignedTo": null
+        },
+        {
+          "id": "r3",
+          "branchId": "d81b3e60-95fa-4a2c-b7d4-8c0e6f1a2b39",
+          "createdBy": "lms_coaching:6f1c2d0e-3b7a-4c58-9e21-5a4d7b8c9f10",
+          "assignedTo": null
+        },
+        {
+          "id": "r4",
+          "branchId": null,
+          "createdBy": "lms_coaching:6f1c2d0e-3b7a-4c58-9e21-5a4d7b8c9f10",
+          "assignedTo": null
+        },
+        {
+          "id": "r5",
+          "branchId": "a3f5c9d2-7e14-4b86-90ac-1d2e3f4a5b6c",
+          "createdBy": "lms_coaching:2e7b4c18-9d3a-4f60-a5e1-7c8d9e0f1a2b",
+          "assignedTo": "lms_coaching:6f1c2d0e-3b7a-4c58-9e21-5a4d7b8c9f10"
+        }
+      ],
+      "expectVisible": [
+        "r1",
+        "r3",
+        "r5"
+      ]
+    },
+    {
+      "name": "Sales Executive in A and Branch Admin in B: own in A, everything in B, nothing in C",
+      "sub": "lms_coaching:6f1c2d0e-3b7a-4c58-9e21-5a4d7b8c9f10",
+      "mods": [
+        "erp.front_office"
+      ],
+      "grants": [
+        {
+          "b": [
+            "a3f5c9d2-7e14-4b86-90ac-1d2e3f4a5b6c"
+          ],
+          "p": [
+            "erp.sample.view:own"
+          ]
+        },
+        {
+          "b": [
+            "d81b3e60-95fa-4a2c-b7d4-8c0e6f1a2b39"
+          ],
+          "p": [
+            "erp.sample.view:branch"
+          ]
+        }
+      ],
+      "key": "erp.sample.view",
+      "records": [
+        {
+          "id": "a1",
+          "branchId": "a3f5c9d2-7e14-4b86-90ac-1d2e3f4a5b6c",
+          "createdBy": "lms_coaching:6f1c2d0e-3b7a-4c58-9e21-5a4d7b8c9f10",
+          "assignedTo": null
+        },
+        {
+          "id": "a2",
+          "branchId": "a3f5c9d2-7e14-4b86-90ac-1d2e3f4a5b6c",
+          "createdBy": "lms_coaching:2e7b4c18-9d3a-4f60-a5e1-7c8d9e0f1a2b",
+          "assignedTo": null
+        },
+        {
+          "id": "b1",
+          "branchId": "d81b3e60-95fa-4a2c-b7d4-8c0e6f1a2b39",
+          "createdBy": "lms_coaching:2e7b4c18-9d3a-4f60-a5e1-7c8d9e0f1a2b",
+          "assignedTo": null
+        },
+        {
+          "id": "b2",
+          "branchId": "d81b3e60-95fa-4a2c-b7d4-8c0e6f1a2b39",
+          "createdBy": "lms_coaching:6f1c2d0e-3b7a-4c58-9e21-5a4d7b8c9f10",
+          "assignedTo": null
+        },
+        {
+          "id": "c1",
+          "branchId": "3c9f1e2a-6b7d-4c8e-9a1b-2d3e4f5a6b7c",
+          "createdBy": "lms_coaching:6f1c2d0e-3b7a-4c58-9e21-5a4d7b8c9f10",
+          "assignedTo": null
+        },
+        {
+          "id": "n1",
+          "branchId": null,
+          "createdBy": "lms_coaching:6f1c2d0e-3b7a-4c58-9e21-5a4d7b8c9f10",
+          "assignedTo": null
+        }
+      ],
+      "expectVisible": [
+        "a1",
+        "b1",
+        "b2"
+      ]
+    },
+    {
+      "name": "a module that is not bought gives nothing, even with *:all",
+      "sub": "lms_coaching:6f1c2d0e-3b7a-4c58-9e21-5a4d7b8c9f10",
+      "mods": [],
+      "grants": [
+        {
+          "b": [
+            "*"
+          ],
+          "p": [
+            "*:all"
+          ]
+        }
+      ],
+      "key": "erp.sample.view",
+      "records": [
+        {
+          "id": "r1",
+          "branchId": "a3f5c9d2-7e14-4b86-90ac-1d2e3f4a5b6c",
+          "createdBy": "lms_coaching:6f1c2d0e-3b7a-4c58-9e21-5a4d7b8c9f10",
+          "assignedTo": null
+        },
+        {
+          "id": "r2",
+          "branchId": "a3f5c9d2-7e14-4b86-90ac-1d2e3f4a5b6c",
+          "createdBy": "lms_coaching:2e7b4c18-9d3a-4f60-a5e1-7c8d9e0f1a2b",
+          "assignedTo": null
+        },
+        {
+          "id": "r3",
+          "branchId": "d81b3e60-95fa-4a2c-b7d4-8c0e6f1a2b39",
+          "createdBy": "lms_coaching:6f1c2d0e-3b7a-4c58-9e21-5a4d7b8c9f10",
+          "assignedTo": null
+        },
+        {
+          "id": "r4",
+          "branchId": null,
+          "createdBy": "lms_coaching:6f1c2d0e-3b7a-4c58-9e21-5a4d7b8c9f10",
+          "assignedTo": null
+        },
+        {
+          "id": "r5",
+          "branchId": "a3f5c9d2-7e14-4b86-90ac-1d2e3f4a5b6c",
+          "createdBy": "lms_coaching:2e7b4c18-9d3a-4f60-a5e1-7c8d9e0f1a2b",
+          "assignedTo": "lms_coaching:6f1c2d0e-3b7a-4c58-9e21-5a4d7b8c9f10"
+        }
+      ],
+      "expectVisible": []
+    },
+    {
+      "name": "team entries show nothing",
+      "sub": "lms_coaching:6f1c2d0e-3b7a-4c58-9e21-5a4d7b8c9f10",
+      "mods": [
+        "erp.front_office"
+      ],
+      "grants": [
+        {
+          "b": [
+            "a3f5c9d2-7e14-4b86-90ac-1d2e3f4a5b6c"
+          ],
+          "p": [
+            "erp.sample.view:team"
+          ]
+        }
+      ],
+      "key": "erp.sample.view",
+      "records": [
+        {
+          "id": "r1",
+          "branchId": "a3f5c9d2-7e14-4b86-90ac-1d2e3f4a5b6c",
+          "createdBy": "lms_coaching:6f1c2d0e-3b7a-4c58-9e21-5a4d7b8c9f10",
+          "assignedTo": null
+        },
+        {
+          "id": "r2",
+          "branchId": "a3f5c9d2-7e14-4b86-90ac-1d2e3f4a5b6c",
+          "createdBy": "lms_coaching:2e7b4c18-9d3a-4f60-a5e1-7c8d9e0f1a2b",
+          "assignedTo": null
+        },
+        {
+          "id": "r3",
+          "branchId": "d81b3e60-95fa-4a2c-b7d4-8c0e6f1a2b39",
+          "createdBy": "lms_coaching:6f1c2d0e-3b7a-4c58-9e21-5a4d7b8c9f10",
+          "assignedTo": null
+        },
+        {
+          "id": "r4",
+          "branchId": null,
+          "createdBy": "lms_coaching:6f1c2d0e-3b7a-4c58-9e21-5a4d7b8c9f10",
+          "assignedTo": null
+        },
+        {
+          "id": "r5",
+          "branchId": "a3f5c9d2-7e14-4b86-90ac-1d2e3f4a5b6c",
+          "createdBy": "lms_coaching:2e7b4c18-9d3a-4f60-a5e1-7c8d9e0f1a2b",
+          "assignedTo": "lms_coaching:6f1c2d0e-3b7a-4c58-9e21-5a4d7b8c9f10"
+        }
+      ],
+      "expectVisible": []
+    },
+    {
+      "name": "no grants, no records",
+      "sub": "lms_coaching:6f1c2d0e-3b7a-4c58-9e21-5a4d7b8c9f10",
+      "mods": [
+        "erp.front_office"
+      ],
+      "grants": [],
+      "key": "erp.sample.view",
+      "records": [
+        {
+          "id": "r1",
+          "branchId": "a3f5c9d2-7e14-4b86-90ac-1d2e3f4a5b6c",
+          "createdBy": "lms_coaching:6f1c2d0e-3b7a-4c58-9e21-5a4d7b8c9f10",
+          "assignedTo": null
+        },
+        {
+          "id": "r2",
+          "branchId": "a3f5c9d2-7e14-4b86-90ac-1d2e3f4a5b6c",
+          "createdBy": "lms_coaching:2e7b4c18-9d3a-4f60-a5e1-7c8d9e0f1a2b",
+          "assignedTo": null
+        },
+        {
+          "id": "r3",
+          "branchId": "d81b3e60-95fa-4a2c-b7d4-8c0e6f1a2b39",
+          "createdBy": "lms_coaching:6f1c2d0e-3b7a-4c58-9e21-5a4d7b8c9f10",
+          "assignedTo": null
+        },
+        {
+          "id": "r4",
+          "branchId": null,
+          "createdBy": "lms_coaching:6f1c2d0e-3b7a-4c58-9e21-5a4d7b8c9f10",
+          "assignedTo": null
+        },
+        {
+          "id": "r5",
+          "branchId": "a3f5c9d2-7e14-4b86-90ac-1d2e3f4a5b6c",
+          "createdBy": "lms_coaching:2e7b4c18-9d3a-4f60-a5e1-7c8d9e0f1a2b",
+          "assignedTo": "lms_coaching:6f1c2d0e-3b7a-4c58-9e21-5a4d7b8c9f10"
+        }
+      ],
+      "expectVisible": []
+    },
+    {
+      "name": "two scopes for one key in one grant: the widest is used",
+      "sub": "lms_coaching:6f1c2d0e-3b7a-4c58-9e21-5a4d7b8c9f10",
+      "mods": [
+        "erp.front_office"
+      ],
+      "grants": [
+        {
+          "b": [
+            "a3f5c9d2-7e14-4b86-90ac-1d2e3f4a5b6c"
+          ],
+          "p": [
+            "erp.sample.view:own",
+            "erp.sample.view:branch"
+          ]
+        }
+      ],
+      "key": "erp.sample.view",
+      "records": [
+        {
+          "id": "r1",
+          "branchId": "a3f5c9d2-7e14-4b86-90ac-1d2e3f4a5b6c",
+          "createdBy": "lms_coaching:6f1c2d0e-3b7a-4c58-9e21-5a4d7b8c9f10",
+          "assignedTo": null
+        },
+        {
+          "id": "r2",
+          "branchId": "a3f5c9d2-7e14-4b86-90ac-1d2e3f4a5b6c",
+          "createdBy": "lms_coaching:2e7b4c18-9d3a-4f60-a5e1-7c8d9e0f1a2b",
+          "assignedTo": null
+        },
+        {
+          "id": "r3",
+          "branchId": "d81b3e60-95fa-4a2c-b7d4-8c0e6f1a2b39",
+          "createdBy": "lms_coaching:6f1c2d0e-3b7a-4c58-9e21-5a4d7b8c9f10",
+          "assignedTo": null
+        },
+        {
+          "id": "r4",
+          "branchId": null,
+          "createdBy": "lms_coaching:6f1c2d0e-3b7a-4c58-9e21-5a4d7b8c9f10",
+          "assignedTo": null
+        },
+        {
+          "id": "r5",
+          "branchId": "a3f5c9d2-7e14-4b86-90ac-1d2e3f4a5b6c",
+          "createdBy": "lms_coaching:2e7b4c18-9d3a-4f60-a5e1-7c8d9e0f1a2b",
+          "assignedTo": "lms_coaching:6f1c2d0e-3b7a-4c58-9e21-5a4d7b8c9f10"
+        }
+      ],
+      "expectVisible": [
+        "r1",
+        "r2",
+        "r5"
+      ]
+    },
+    {
+      "name": "a prefix wildcard gives its scope to the keys under it",
+      "sub": "lms_coaching:6f1c2d0e-3b7a-4c58-9e21-5a4d7b8c9f10",
+      "mods": [
+        "erp.front_office"
+      ],
+      "grants": [
+        {
+          "b": [
+            "a3f5c9d2-7e14-4b86-90ac-1d2e3f4a5b6c"
+          ],
+          "p": [
+            "erp.*:branch"
+          ]
+        }
+      ],
+      "key": "erp.sample.view",
+      "records": [
+        {
+          "id": "r1",
+          "branchId": "a3f5c9d2-7e14-4b86-90ac-1d2e3f4a5b6c",
+          "createdBy": "lms_coaching:6f1c2d0e-3b7a-4c58-9e21-5a4d7b8c9f10",
+          "assignedTo": null
+        },
+        {
+          "id": "r2",
+          "branchId": "a3f5c9d2-7e14-4b86-90ac-1d2e3f4a5b6c",
+          "createdBy": "lms_coaching:2e7b4c18-9d3a-4f60-a5e1-7c8d9e0f1a2b",
+          "assignedTo": null
+        },
+        {
+          "id": "r3",
+          "branchId": "d81b3e60-95fa-4a2c-b7d4-8c0e6f1a2b39",
+          "createdBy": "lms_coaching:6f1c2d0e-3b7a-4c58-9e21-5a4d7b8c9f10",
+          "assignedTo": null
+        },
+        {
+          "id": "r4",
+          "branchId": null,
+          "createdBy": "lms_coaching:6f1c2d0e-3b7a-4c58-9e21-5a4d7b8c9f10",
+          "assignedTo": null
+        },
+        {
+          "id": "r5",
+          "branchId": "a3f5c9d2-7e14-4b86-90ac-1d2e3f4a5b6c",
+          "createdBy": "lms_coaching:2e7b4c18-9d3a-4f60-a5e1-7c8d9e0f1a2b",
+          "assignedTo": "lms_coaching:6f1c2d0e-3b7a-4c58-9e21-5a4d7b8c9f10"
+        }
+      ],
+      "expectVisible": [
+        "r1",
+        "r2",
+        "r5"
+      ]
+    },
+    {
+      "name": "a record created by someone else and not assigned to the user is hidden at own",
+      "sub": "lms_coaching:2e7b4c18-9d3a-4f60-a5e1-7c8d9e0f1a2b",
+      "mods": [
+        "erp.front_office"
+      ],
+      "grants": [
+        {
+          "b": [
+            "a3f5c9d2-7e14-4b86-90ac-1d2e3f4a5b6c"
+          ],
+          "p": [
+            "erp.sample.view:own"
+          ]
+        }
+      ],
+      "key": "erp.sample.view",
+      "records": [
+        {
+          "id": "r1",
+          "branchId": "a3f5c9d2-7e14-4b86-90ac-1d2e3f4a5b6c",
+          "createdBy": "lms_coaching:6f1c2d0e-3b7a-4c58-9e21-5a4d7b8c9f10",
+          "assignedTo": null
+        },
+        {
+          "id": "r2",
+          "branchId": "a3f5c9d2-7e14-4b86-90ac-1d2e3f4a5b6c",
+          "createdBy": "lms_coaching:2e7b4c18-9d3a-4f60-a5e1-7c8d9e0f1a2b",
+          "assignedTo": null
+        },
+        {
+          "id": "r3",
+          "branchId": "d81b3e60-95fa-4a2c-b7d4-8c0e6f1a2b39",
+          "createdBy": "lms_coaching:6f1c2d0e-3b7a-4c58-9e21-5a4d7b8c9f10",
+          "assignedTo": null
+        },
+        {
+          "id": "r4",
+          "branchId": null,
+          "createdBy": "lms_coaching:6f1c2d0e-3b7a-4c58-9e21-5a4d7b8c9f10",
+          "assignedTo": null
+        },
+        {
+          "id": "r5",
+          "branchId": "a3f5c9d2-7e14-4b86-90ac-1d2e3f4a5b6c",
+          "createdBy": "lms_coaching:2e7b4c18-9d3a-4f60-a5e1-7c8d9e0f1a2b",
+          "assignedTo": "lms_coaching:6f1c2d0e-3b7a-4c58-9e21-5a4d7b8c9f10"
+        }
+      ],
+      "expectVisible": [
+        "r2",
+        "r5"
+      ]
+    }
+  ]
+}
