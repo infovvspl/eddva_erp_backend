@@ -1,0 +1,62 @@
+# ERP (eddva_erp_backend) on the production server, as its own compose project (WP7).
+#
+#   cd deploy
+#   cp env.production.example .env.production        # fill in on the SERVER; never commit it
+#   ERP_IMAGE=<ecr>/eddva-erp:<tag> docker compose -f docker-compose.prod.yml up -d erp-api
+#   ERP_MIGRATE_IMAGE=<ecr>/eddva-erp-migrate:<tag> docker compose -f docker-compose.prod.yml --profile tools run --rm migrate
+#
+# Same rules as the LMS file: one project, one env file, nothing shared except nginx, NO database container (DATABASE_URL points
+# to RDS database erp_db, schema erp), other services only through URLs from env (LMS_BASE_URL, PLATFORM_JWKS_URL, ...),
+# memory and CPU limits, rotated logs, image built in CI. The port is bound to 127.0.0.1: only nginx reaches it.
+#
+# Production loads NO demo data: nothing here runs "prisma db seed".
+name: eddva-erp
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+services:
+  erp-api:
+    image: ${ERP_IMAGE:?set ERP_IMAGE to the image to run, for example <ecr>/eddva-erp:<tag>}
+    container_name: ${ERP_API_CONTAINER:-erp-api}
+    restart: always
+    env_file: .env.production
+    environment:
+      NODE_ENV: production
+      PORT: "3000"
+    ports:
+      - "127.0.0.1:${ERP_API_HOST_PORT:-3020}:3000"
+    volumes:
+      # Several ERP modules write uploads to local disk. A volume keeps them across container replacements; not shared.
+      # Moving them to S3 is a known gap (eddva-deploy/RUNBOOK.md).
+      - erp_uploads:/app/uploads
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    # Chromium (PDF generation) shares the container's memory; 1 GB is the plan's starting point. Watch "docker stats".
+    mem_limit: 1024m
+    cpus: 1.0
+    # GET / is unguarded and cheap. A /health endpoint is on the backlog (eddva-contracts docs/development-plan.md).
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      start_period: 60s
+      retries: 3
+    logging: *logging
+
+  # One-shot: "prisma migrate deploy" against DATABASE_URL, then exits. Never at boot. The migrate image is built from the
+  # Dockerfile's "migrate" target.
+  migrate:
+    image: ${ERP_MIGRATE_IMAGE:?set ERP_MIGRATE_IMAGE to the migrate image, for example <ecr>/eddva-erp-migrate:<tag>}
+    profiles: ["tools"]
+    restart: "no"
+    env_file: .env.production
+    mem_limit: 512m
+    cpus: 0.5
+    logging: *logging
+
+volumes:
+  erp_uploads:
