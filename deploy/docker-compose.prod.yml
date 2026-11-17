@@ -10,6 +10,10 @@
 # memory and CPU limits, rotated logs, image built in CI. The port is bound to 127.0.0.1: only nginx reaches it.
 #
 # Production loads NO demo data: nothing here runs "prisma db seed".
+# Blue/green and environments (WP7c): deploy.sh starts the new version as a second project (-p) on the other host port, with
+# container names, host ports, env file and uploads volume taken from the variables below. The defaults are production. The
+# dev environment (the dev ERP) runs this same file with ERP_ENV_FILE=.env.dev and ERP_UPLOADS_VOLUME=eddva_erp_dev_uploads,
+# so its uploads never mix with production's. The volume has an explicit name, so both colours of one environment share it.
 name: eddva-erp
 
 x-logging: &logging
@@ -23,7 +27,7 @@ services:
     image: ${ERP_IMAGE:?set ERP_IMAGE to the image to run, for example <ecr>/eddva-erp:<tag>}
     container_name: ${ERP_API_CONTAINER:-erp-api}
     restart: always
-    env_file: .env.production
+    env_file: ${ERP_ENV_FILE:-.env.production}
     environment:
       NODE_ENV: production
       PORT: "3000"
@@ -53,10 +57,11 @@ services:
     image: ${ERP_MIGRATE_IMAGE:?set ERP_MIGRATE_IMAGE to the migrate image, for example <ecr>/eddva-erp-migrate:<tag>}
     profiles: ["tools"]
     restart: "no"
-    env_file: .env.production
+    env_file: ${ERP_ENV_FILE:-.env.production}
     mem_limit: 512m
     cpus: 0.5
     logging: *logging
 
 volumes:
   erp_uploads:
+    name: ${ERP_UPLOADS_VOLUME:-eddva_erp_uploads}

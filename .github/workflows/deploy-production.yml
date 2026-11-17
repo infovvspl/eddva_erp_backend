@@ -1,0 +1,32 @@
+name: Deploy to production (containers) - DISABLED until WP7b
+
+# Production: blue/green container deploy of the the ERP. The GitHub environment "production" must have required reviewers and be restricted to the main branch.
+# Manual only (workflow_dispatch). Does nothing until the repository variable CONTAINER_DEPLOY_ENABLED is "true" (set in WP7b).
+# The PM2 workflows (deploy.yml) are separate and unchanged.
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: Deploy a new image, or roll back to the previous version
+        type: choice
+        options: [deploy, rollback]
+        default: deploy
+      sha:
+        description: Full 40-character commit sha of the image to deploy (it must be on main). Not needed for rollback.
+        type: string
+        required: false
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  deploy:
+    uses: ./.github/workflows/_deploy-container.yml
+    with:
+      service: erp
+      environment: production
+      action: ${{ inputs.action }}
+      sha: ${{ inputs.sha }}
+    secrets: inherit

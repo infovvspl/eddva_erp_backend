@@ -1,0 +1,215 @@
+name: Deploy containers (reusable)
+
+# Called by deploy-staging.yml, deploy-dev-env.yml and deploy-production.yml; never run on its own. One identical copy in each backend
+# repo (eddva-deploy/scripts/check-ci-copies.sh keeps them equal).
+#
+# DISABLED until WP7b: the deploy job runs only when the repository variable CONTAINER_DEPLOY_ENABLED is "true", and the callers
+# are manual (workflow_dispatch) only. The PM2 workflows (deploy.yml, deploy-dev.yml) are separate and unchanged.
+#
+# What it does, in order: check the request, check the image is in ECR, (production and dev) take an RDS snapshot and wait for it,
+# open the SSH port for this runner, copy deploy.sh and the compose file to the server, run deploy.sh there (pull, migrate, start the
+# new version beside the old one, wait up to 180 s for the healthcheck, switch nginx, stop the old one; rollback if it fails),
+# close the SSH port. AWS access is by OIDC role (AWS_ROLE_DEPLOY): no long-lived AWS keys.
+
+on:
+  workflow_call:
+    inputs:
+      service:
+        description: lms, erp or platform
+        required: true
+        type: string
+      environment:
+        description: staging, dev or production (also the GitHub environment that holds the approval rules)
+        required: true
+        type: string
+      action:
+        description: deploy or rollback
+        required: true
+        type: string
+      sha:
+        description: Full commit sha of the image to deploy (not used for rollback)
+        required: false
+        type: string
+        default: ''
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  gate:
+    name: Is container deploy switched on?
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      enabled: ${{ steps.check.outputs.enabled }}
+    steps:
+      - name: Check CONTAINER_DEPLOY_ENABLED
+        id: check
+        env:
+          ENABLED: ${{ vars.CONTAINER_DEPLOY_ENABLED }}
+        run: |
+          if [ "$ENABLED" = "true" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "### Container deploys are switched off" >> "$GITHUB_STEP_SUMMARY"
+            echo "Nothing was deployed. They stay off until WP7b moves the server from PM2 to containers; then set the repository variable CONTAINER_DEPLOY_ENABLED to true." >> "$GITHUB_STEP_SUMMARY"
+            echo "::notice::Container deploys are switched off (CONTAINER_DEPLOY_ENABLED is not true). Nothing was deployed."
+          fi
+
+  deploy:
+    name: ${{ inputs.action }} ${{ inputs.service }} (${{ inputs.environment }})
+    needs: gate
+    if: ${{ needs.gate.outputs.enabled == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    # The GitHub environment carries the rules: required reviewers (dev and production) and the branch it may deploy from.
+    environment: ${{ inputs.environment }}
+    concurrency:
+      group: deploy-${{ inputs.service }}-${{ inputs.environment }}
+      cancel-in-progress: false
+    env:
+      SERVICE: ${{ inputs.service }}
+      TARGET_ENV: ${{ inputs.environment }}
+      ACTION: ${{ inputs.action }}
+      SHA: ${{ inputs.sha }}
+      REF: ${{ github.ref }}
+      REGISTRY: ${{ vars.ECR_REGISTRY }}
+      ECR_REPOSITORY: ${{ vars.ECR_REPOSITORY }}
+
+    steps:
+      - name: Check the request
+        env:
+          EC2_HOST: ${{ secrets.EC2_HOST }}
+          EC2_USER: ${{ secrets.EC2_USER }}
+          EC2_SSH_KEY: ${{ secrets.EC2_SSH_KEY }}
+          EC2_SG_ID: ${{ secrets.EC2_SG_ID }}
+          AWS_ROLE_DEPLOY: ${{ vars.AWS_ROLE_DEPLOY }}
+          ECR_REGION: ${{ vars.ECR_REGION }}
+        run: |
+          fail() { echo "::error title=Deploy refused::$*"; exit 1; }
+          case "$SERVICE" in lms|erp|platform) ;; *) fail "unknown service '$SERVICE'" ;; esac
+          case "$TARGET_ENV" in staging|dev|production) ;; *) fail "unknown environment '$TARGET_ENV'" ;; esac
+          case "$ACTION" in deploy|rollback) ;; *) fail "action must be deploy or rollback" ;; esac
+          if [ "$SERVICE" = platform ] && [ "$TARGET_ENV" = dev ]; then fail "the platform has no dev environment"; fi
+          # Which branch this workflow may be run from (the GitHub environment enforces the same rule; this is the second lock).
+          case "$TARGET_ENV:$REF" in
+            production:refs/heads/main|dev:refs/heads/dev|staging:refs/heads/main|staging:refs/heads/dev) ;;
+            *) fail "$TARGET_ENV may only be deployed from its own branch (production: main, dev: dev, staging: main or dev); this run is on $REF" ;;
+          esac
+          if [ "$ACTION" = deploy ]; then
+            printf '%s' "$SHA" | grep -Eq '^[0-9a-f]{40}$' || fail "sha must be the full 40-character commit sha"
+          fi
+          for v in REGISTRY ECR_REPOSITORY AWS_ROLE_DEPLOY ECR_REGION; do [ -n "${!v}" ] || fail "repository variable $v is not set"; done
+          for v in EC2_HOST EC2_USER EC2_SSH_KEY EC2_SG_ID; do [ -n "${!v}" ] || fail "repository secret $v is not set"; done
+
+      - name: Check out the code at the image's commit
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.sha != '' && inputs.sha || github.sha }}
+          fetch-depth: 0
+
+      - name: The image's commit must be on the right branch
+        if: ${{ inputs.action == 'deploy' }}
+        run: |
+          fail() { echo "::error title=Deploy refused::$*"; exit 1; }
+          git fetch --quiet origin '+refs/heads/*:refs/remotes/origin/*'
+          on() { git rev-parse --verify --quiet "origin/$1" >/dev/null && git merge-base --is-ancestor "$SHA" "origin/$1"; }
+          case "$TARGET_ENV" in
+            production) on main || fail "$SHA is not on main" ;;
+            dev)        on dev  || fail "$SHA is not on dev" ;;
+            staging)    on main || on dev || fail "$SHA is on neither main nor dev" ;;
+          esac
+
+      - name: Assume the AWS deploy role (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_DEPLOY }}
+          aws-region: ${{ vars.ECR_REGION }}
+
+      - name: The image must exist in ECR
+        if: ${{ inputs.action == 'deploy' }}
+        run: |
+          tags="$SHA"
+          if [ "$SERVICE" != lms ]; then tags="$tags $SHA-migrate"; fi
+          for tag in $tags; do
+            aws ecr describe-images --repository-name "$ECR_REPOSITORY" --image-ids imageTag="$tag" >/dev/null \
+              || { echo "::error title=Image missing::$ECR_REPOSITORY:$tag is not in ECR. Did the 'Build and push image to ECR' run for this commit succeed?"; exit 1; }
+          done
+
+      # Dev and production share databases until 15 December 2026, so a dev deploy can change production data and gets the same
+      # protection. The deploy waits until the snapshot is "available" before any migration can run. No snapshot, no deploy.
+      - name: RDS snapshot before migrating (dev and production)
+        if: ${{ inputs.action == 'deploy' && inputs.environment != 'staging' }}
+        env:
+          RDS_INSTANCE_ID: ${{ vars.RDS_INSTANCE_ID }}
+        run: |
+          [ -n "$RDS_INSTANCE_ID" ] || { echo "::error title=Deploy refused::repository variable RDS_INSTANCE_ID is not set; refusing to migrate without a snapshot"; exit 1; }
+          snap="pre-deploy-$SERVICE-$TARGET_ENV-${SHA:0:12}-${{ github.run_id }}"
+          echo "Creating snapshot $snap of $RDS_INSTANCE_ID"
+          aws rds create-db-snapshot --db-instance-identifier "$RDS_INSTANCE_ID" --db-snapshot-identifier "$snap" >/dev/null
+          echo "Waiting until the snapshot is available (this can take several minutes)"
+          aws rds wait db-snapshot-available --db-instance-identifier "$RDS_INSTANCE_ID" --db-snapshot-identifier "$snap"
+          echo "### RDS snapshot" >> "$GITHUB_STEP_SUMMARY"
+          echo "\`$snap\` is available; migrations may run." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Work out the server folder and the files to copy
+        id: where
+        run: |
+          case "$TARGET_ENV" in
+            production) dir="$SERVICE";         compose=deploy/docker-compose.prod.yml ;;
+            dev)        dir="$SERVICE-dev";     compose=deploy/docker-compose.prod.yml ;;
+            staging)    dir="$SERVICE-staging"; compose=deploy/docker-compose.staging.yml ;;
+          esac
+          files="deploy/deploy.sh,$compose"
+          if [ "$TARGET_ENV" = staging ]; then files="$files,deploy/staging-guard.sh"; fi
+          echo "app_dir=/opt/eddva/$dir" >> "$GITHUB_OUTPUT"
+          echo "files=$files" >> "$GITHUB_OUTPUT"
+
+      - name: Open the SSH port for this runner's IP
+        env:
+          EC2_SG_ID: ${{ secrets.EC2_SG_ID }}
+        run: |
+          RUNNER_IP=$(curl -s https://checkip.amazonaws.com)
+          echo "RUNNER_IP=$RUNNER_IP" >> "$GITHUB_ENV"
+          aws ec2 authorize-security-group-ingress \
+            --group-id "$EC2_SG_ID" --protocol tcp --port 22 --cidr "${RUNNER_IP}/32" \
+            --description "GitHub Actions deploy (auto-removed)" || true
+
+      - name: Copy deploy.sh and the compose file to the server
+        uses: appleboy/scp-action@v0.1.7
+        with:
+          host: ${{ secrets.EC2_HOST }}
+          username: ${{ secrets.EC2_USER }}
+          key: ${{ secrets.EC2_SSH_KEY }}
+          source: ${{ steps.where.outputs.files }}
+          target: ${{ steps.where.outputs.app_dir }}
+          strip_components: 1
+          overwrite: true
+
+      - name: Run deploy.sh on the server
+        uses: appleboy/ssh-action@v1.0.3
+        env:
+          APP_DIR: ${{ steps.where.outputs.app_dir }}
+          AWS_REGION: ${{ vars.ECR_REGION }}
+          DEPLOY_TARGET: ${{ inputs.action == 'rollback' && '--rollback' || inputs.sha }}
+        with:
+          host: ${{ secrets.EC2_HOST }}
+          username: ${{ secrets.EC2_USER }}
+          key: ${{ secrets.EC2_SSH_KEY }}
+          envs: APP_DIR,AWS_REGION,REGISTRY,ECR_REPOSITORY,SERVICE,TARGET_ENV,DEPLOY_TARGET
+          command_timeout: 30m
+          script: |
+            set -e
+            cd "$APP_DIR"
+            HEALTH_TIMEOUT=180 sh ./deploy.sh "$SERVICE" "$TARGET_ENV" "$DEPLOY_TARGET"
+
+      - name: Close the SSH port again
+        if: ${{ always() }}
+        env:
+          EC2_SG_ID: ${{ secrets.EC2_SG_ID }}
+        run: |
+          [ -n "${RUNNER_IP:-}" ] || exit 0
+          aws ec2 revoke-security-group-ingress \
+            --group-id "$EC2_SG_ID" --protocol tcp --port 22 --cidr "${RUNNER_IP}/32" || true
