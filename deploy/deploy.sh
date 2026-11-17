@@ -15,19 +15,27 @@
 # removed, so "--rollback" brings it back in seconds.
 # staging: replaced in place (no nginx): pull, migrate, up, wait; if it is not healthy the previous tag is started again.
 #
+# "--prepare" (after the tag): only pull the images and run the migrations, then stop. Nothing is started, switched or stopped, so it can
+# be done while the old version serves; the real deploy later repeats both steps (instant: images cached, no migration pending).
+# LMS_COMPONENTS="api" starts only the API container (default: "api live"), for a server where the live-class process is not wanted.
 # Never touches PM2 or any process that is not a container, never deletes a volume, never runs "down -v".
 # Settings (environment): REGISTRY, ECR_REPOSITORY (image = $REGISTRY/$ECR_REPOSITORY:<tag>), APP_DIR, NGINX_CONF_DIR,
 # NGINX_TEST_CMD, NGINX_RELOAD_CMD, NGINX_VERIFY_URL, UPSTREAM_HOST, HEALTH_TIMEOUT, HEALTH_INTERVAL, SKIP_ECR_LOGIN, AWS_REGION, DOCKER_COMPOSE.
 set -eu
 
 usage() {
-  echo "usage: deploy.sh <lms|erp|platform> <production|dev|staging> <image-tag | --rollback>" >&2
+  echo "usage: deploy.sh <lms|erp|platform> <production|dev|staging> <image-tag | --rollback> [--prepare]" >&2
   exit 2
 }
-[ $# -eq 3 ] || usage
+[ $# -eq 3 ] || [ $# -eq 4 ] || usage
 SERVICE=$1
 ENVIRONMENT=$2
 ARG=$3
+PREPARE=0
+if [ $# -eq 4 ]; then
+  [ "$4" = "--prepare" ] && [ "$ARG" != "--rollback" ] || usage
+  PREPARE=1
+fi
 
 log() { printf '%s deploy[%s/%s]: %s\n' "$(date -u +%H:%M:%S)" "$SERVICE" "$ENVIRONMENT" "$*"; }
 die() { log "ABORTED: $*"; exit 1; }
@@ -58,7 +66,7 @@ case "$SERVICE:$ENVIRONMENT" in
     VOLUME=eddva_erp_uploads; VOLUME_VAR=ERP_UPLOADS_VOLUME; IMAGE_VAR=ERP_IMAGE; MIGRATE_IMAGE_VAR=ERP_MIGRATE_IMAGE; UP_SERVICES="erp-api"
     COMPONENTS="api:3020:3220:/:erp_api:erp-api:ERP_API_CONTAINER:ERP_API_HOST_PORT" ;;
   erp:dev)
-    PROJECT=eddva-erp-dev; SUFFIX="-dev"; NGX=erp-dev.conf; PUBLIC_HOST=dev-erp-api.eddva.in; ENVFILE=.env.dev; ENVFILE_VAR=ERP_ENV_FILE
+    PROJECT=eddva-erp-dev; SUFFIX="-dev"; NGX=erp-dev.conf; PUBLIC_HOST=dev-erp.eddva.in; ENVFILE=.env.dev; ENVFILE_VAR=ERP_ENV_FILE
     VOLUME=eddva_erp_dev_uploads; VOLUME_VAR=ERP_UPLOADS_VOLUME; IMAGE_VAR=ERP_IMAGE; MIGRATE_IMAGE_VAR=ERP_MIGRATE_IMAGE; UP_SERVICES="erp-api"
     COMPONENTS="api:3320:3420:/:erp_dev_api:erp-api:ERP_API_CONTAINER:ERP_API_HOST_PORT" ;;
   platform:production)
@@ -82,6 +90,23 @@ case "$ENVIRONMENT" in
   staging) KIND=staging ;;
   *)       KIND=prod ;;
 esac
+
+if [ "$SERVICE" = lms ] && [ -n "${LMS_COMPONENTS:-}" ]; then
+  keep_components=""; keep_services=""
+  for want in $LMS_COMPONENTS; do
+    case "$want" in
+      api)  svc_name=lms-api ;;
+      live) svc_name=lms-live ;;
+      *)    die "LMS_COMPONENTS may only contain api and live (got '$want')" ;;
+    esac
+    for comp in $COMPONENTS; do
+      if [ "${comp%%:*}" = "$want" ]; then keep_components="$keep_components $comp"; fi
+    done
+    keep_services="$keep_services $svc_name"
+  done
+  [ -n "$keep_components" ] || die "LMS_COMPONENTS selects nothing"
+  COMPONENTS=${keep_components# }; UP_SERVICES=${keep_services# }
+fi
 APP_DIR=${APP_DIR:-/opt/eddva/$SERVICE$SUFFIX}
 COMPOSE_FILE=${COMPOSE_FILE:-$APP_DIR/docker-compose.$KIND.yml}
 STATE_FILE=$APP_DIR/.deploy-state
@@ -119,6 +144,17 @@ compose() {
     # shellcheck disable=SC2086
     $DC -p "$project" --project-directory "$APP_DIR" -f "$COMPOSE_FILE" "$@"
   )
+}
+
+# port_busy <port>: something outside this deploy is already listening there (PM2, for example). Skipped when no tool can tell.
+port_busy() {
+  if command -v ss >/dev/null 2>&1; then
+    ss -ltnH 2>/dev/null | grep -Eq "[:.]$1[[:space:]]"
+  elif command -v netstat >/dev/null 2>&1; then
+    netstat -an 2>/dev/null | grep -Ei "LISTEN" | grep -Eq "[:.]$1[[:space:]]"
+  else
+    return 1
+  fi
 }
 
 container_name() { # <component> <colour>
@@ -212,6 +248,7 @@ deploy_staging() {
   docker pull "$IMAGE" >/dev/null || die "could not pull $IMAGE; nothing was changed"
   [ "$MIGRATE_IMAGE" = "$IMAGE" ] || docker pull "$MIGRATE_IMAGE" >/dev/null || die "could not pull $MIGRATE_IMAGE; nothing was changed"
   run_migrations - || die "migrations failed; the running staging version was not touched"
+  if [ "$PREPARE" = 1 ]; then log "PREPARED: images pulled and migrations applied; nothing was started"; return 0; fi
   log "starting the new version in place"
   # shellcheck disable=SC2086
   compose - up -d $UP_SERVICES
@@ -254,11 +291,18 @@ deploy_bluegreen() {
   [ "$MIGRATE_IMAGE" = "$IMAGE" ] || docker pull "$MIGRATE_IMAGE" >/dev/null || die "could not pull $MIGRATE_IMAGE; nothing was changed"
 
   run_migrations "$NEW" || die "migrations failed; the running version was not touched (migrations are expand-only, so it still works)"
+  if [ "$PREPARE" = 1 ]; then log "PREPARED: images pulled and migrations applied; nothing was started, switched or stopped"; return 0; fi
 
   log "clearing any old $NEW containers (volumes are kept) and starting the new version"
   compose "$NEW" down --remove-orphans >/dev/null 2>&1 || true
   # The idle colour held the previous version for --rollback; it is gone now, so the record must not promise it any more.
   if [ -n "$CURRENT_COLOUR" ]; then write_state "$CURRENT_COLOUR" "$CURRENT_TAG" "" ""; fi
+  for comp in $COMPONENTS; do
+    busy_port=$(component_port "$comp" "$NEW")
+    if port_busy "$busy_port"; then
+      die "port $busy_port (the $NEW port of $(field "$comp" 1)) is already in use by something that is not part of this deploy (PM2?); nothing was started and the running version was not touched"
+    fi
+  done
   # shellcheck disable=SC2086
   if ! compose "$NEW" up -d $UP_SERVICES; then
     compose "$NEW" down --remove-orphans >/dev/null 2>&1 || true
