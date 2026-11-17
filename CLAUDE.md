@@ -10,6 +10,7 @@
 ## Known failing tests (baseline on dev 863c01f)
 - 2 tests in `src/transport/dashboard/dashboard.service.spec.ts` fail. Baseline: 84 suites, 1115 passed, 2 failed; any other failure is new. Details and the other known issues: `docs/known-issues.md`.
 - Compare the full suite before and after every change.
+- **CI:** `.github/workflows/pr-checks.yml` runs the typecheck and the unit tests on every pull request and compares them with `ci/baselines/tsc.json` (1 error, in the same `dashboard.service.spec.ts`: `collected_this_month` is missing from the mocked type) and `ci/baselines/jest.json` (these 2 tests, measured 17 Nov 2026), so a PR is red only for NEW failures. When a known failure is fixed, delete its line from the baseline file in the same PR. Never add a failing test to the baseline to make a PR green.
 
 ## Safety
 - Base branch is `dev` (created from `main` at 863c01f). Branch `feature/<wp>-<name>` from `dev`, pull first. Never force-push, never push to `main` or `dev`. Do not touch `feat/platform-token` (another developer's branch). **`feat/platform-token` is superseded by WP3b (`src/platform-auth/`) and will not be merged**: it uses the same env names (`PLATFORM_JWKS_URL`, `PLATFORM_ISSUER`), so merging it would switch its behaviour on wherever WP3b is configured.

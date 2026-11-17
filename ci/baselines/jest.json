@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "kind": "jest",
+  "measuredOn": "feature/wp7c-ci a0f05cd",
+  "entries": [
+    "src/transport/dashboard/dashboard.service.spec.ts :: Transport DashboardService scopes every query to the caller's institute",
+    "src/transport/dashboard/dashboard.service.spec.ts :: Transport DashboardService sums this month's successful fee payments and shapes recent alerts"
+  ]
+}

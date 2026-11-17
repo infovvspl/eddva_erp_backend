@@ -1,0 +1,69 @@
+name: PR checks
+
+# Runs on every pull request to dev or main: install, schema check, typecheck, tests, build. The typecheck and the tests are compared
+# with the known-failing baseline in ci/baselines/ (see CLAUDE.md), so the check is red only for NEW failures. It deploys nothing.
+
+on:
+  pull_request:
+    branches: [dev, main]
+  workflow_dispatch:
+
+concurrency:
+  group: pr-checks-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    name: Typecheck, tests, build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      # prisma validate and generate only read the schema; no database is contacted.
+      DATABASE_URL: postgresql://ci:ci@127.0.0.1:5432/ci?schema=erp
+
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+
+      - name: Set up Node 22
+        uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install
+        id: install
+        run: npm ci
+
+      - name: Prisma schema and client
+        id: prisma
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: |
+          npx prisma validate
+          npx prisma generate
+
+      # Each check below runs even if an earlier one failed, so one run shows every red at once.
+      - name: Typecheck (new errors only)
+        if: ${{ !cancelled() && steps.prisma.outcome == 'success' }}
+        run: |
+          npx tsc -p tsconfig.json --noEmit --incremental false > ci-tsc.txt || true
+          node ci/compare-baseline.mjs tsc ci-tsc.txt ci/baselines/tsc.json
+
+      # Unit tests need no database. A new failure is re-run once on its own before it counts.
+      - name: Unit tests (new failures only)
+        if: ${{ !cancelled() && steps.prisma.outcome == 'success' }}
+        run: |
+          npx jest --ci --json --outputFile=ci-jest.json || true
+          node ci/compare-baseline.mjs jest ci-jest.json ci/baselines/jest.json \
+            --rerun-cmd 'npx jest --ci --maxWorkers=1 --json --outputFile=ci-rerun.json {files}' --rerun-out ci-rerun.json
+
+      # The tracked tsconfig*.tsbuildinfo files make "nest build" emit only part of dist when stale (docs/known-issues.md): delete them first.
+      - name: Build
+        if: ${{ !cancelled() && steps.prisma.outcome == 'success' }}
+        run: |
+          rm -f tsconfig*.tsbuildinfo
+          npm run build
+          test -f dist/main.js

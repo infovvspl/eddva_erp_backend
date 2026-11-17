@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "kind": "tsc",
+  "measuredOn": "feature/wp7c-ci a0f05cd",
+  "entries": [
+    "src/transport/dashboard/dashboard.service.spec.ts | TS2339 | Property 'collected_this_month' does not exist on type '{ active_subscriptions: number; expired_subscriptions: number; collection_in_range: number; payments_in_range: number; }'."
+  ]
+}
