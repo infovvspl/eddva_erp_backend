@@ -17,7 +17,7 @@
 #
 # Never touches PM2 or any process that is not a container, never deletes a volume, never runs "down -v".
 # Settings (environment): REGISTRY, ECR_REPOSITORY (image = $REGISTRY/$ECR_REPOSITORY:<tag>), APP_DIR, NGINX_CONF_DIR,
-# NGINX_TEST_CMD, NGINX_RELOAD_CMD, NGINX_VERIFY_URL, HEALTH_TIMEOUT, HEALTH_INTERVAL, SKIP_ECR_LOGIN, AWS_REGION, DOCKER_COMPOSE.
+# NGINX_TEST_CMD, NGINX_RELOAD_CMD, NGINX_VERIFY_URL, UPSTREAM_HOST, HEALTH_TIMEOUT, HEALTH_INTERVAL, SKIP_ECR_LOGIN, AWS_REGION, DOCKER_COMPOSE.
 set -eu
 
 usage() {
@@ -39,6 +39,8 @@ NGINX_CONF_DIR=${NGINX_CONF_DIR:-/etc/nginx/conf.d}
 NGINX_TEST_CMD=${NGINX_TEST_CMD:-sudo nginx -t}
 NGINX_RELOAD_CMD=${NGINX_RELOAD_CMD:-sudo systemctl reload nginx}
 NGINX_VERIFY_URL=${NGINX_VERIFY_URL:-https://127.0.0.1}
+# The address nginx uses to reach the containers' host ports (127.0.0.1 on the server, where nginx runs on the host).
+UPSTREAM_HOST=${UPSTREAM_HOST:-127.0.0.1}
 
 # ── Profile: everything that differs between services and environments ─────────────────────────────────────────────────
 # COMPONENTS: space separated "name:base-port:alt-port:health-path:upstream:container-base:container-var:port-var"
@@ -160,9 +162,10 @@ show_logs() { # <colour>
 }
 
 # ── nginx helpers (production and dev only) ───────────────────────────────────────────────────────────────────────────────
-NGX_FILE=$NGINX_CONF_DIR/$NGX
-upstream_port() { sed -n "s/^upstream[[:space:]]\{1,\}$1[[:space:]]*{[[:space:]]*server[[:space:]]\{1,\}127\.0\.0\.1:\([0-9]\{1,\}\).*/\1/p" "$NGX_FILE" | head -n 1; }
-set_upstream_port() { sed -i "s/^\(upstream[[:space:]]\{1,\}$1[[:space:]]*{[[:space:]]*server[[:space:]]\{1,\}127\.0\.0\.1:\)[0-9]\{1,\}/\1$2/" "$NGX_FILE"; }
+NGX_FILE=$NGINX_CONF_DIR/${NGX:-}
+UPSTREAM_RE=$(printf '%s' "$UPSTREAM_HOST" | sed 's/\./\\./g')
+upstream_port() { sed -n "s/^upstream[[:space:]]\{1,\}$1[[:space:]]*{[[:space:]]*server[[:space:]]\{1,\}$UPSTREAM_RE:\([0-9]\{1,\}\).*/\1/p" "$NGX_FILE" | head -n 1; }
+set_upstream_port() { sed -i "s/^\(upstream[[:space:]]\{1,\}$1[[:space:]]*{[[:space:]]*server[[:space:]]\{1,\}$UPSTREAM_RE:\)[0-9]\{1,\}/\1$2/" "$NGX_FILE"; }
 
 point_nginx_at() { # <colour>: rewrites every upstream of this service to that colour's ports
   for comp in $COMPONENTS; do set_upstream_port "$(field "$comp" 5)" "$(component_port "$comp" "$1")"; done
@@ -254,6 +257,8 @@ deploy_bluegreen() {
 
   log "clearing any old $NEW containers (volumes are kept) and starting the new version"
   compose "$NEW" down --remove-orphans >/dev/null 2>&1 || true
+  # The idle colour held the previous version for --rollback; it is gone now, so the record must not promise it any more.
+  if [ -n "$CURRENT_COLOUR" ]; then write_state "$CURRENT_COLOUR" "$CURRENT_TAG" "" ""; fi
   # shellcheck disable=SC2086
   if ! compose "$NEW" up -d $UP_SERVICES; then
     compose "$NEW" down --remove-orphans >/dev/null 2>&1 || true
@@ -270,14 +275,14 @@ deploy_bluegreen() {
   cp "$NGX_FILE" "$NGX_FILE.deploy-bak"
   point_nginx_at "$NEW"
   if ! $NGINX_TEST_CMD; then
-    cp "$NGX_FILE.deploy-bak" "$NGX_FILE"
+    cp "$NGX_FILE.deploy-bak" "$NGX_FILE" && rm -f "$NGX_FILE.deploy-bak"
     compose "$NEW" down --remove-orphans >/dev/null 2>&1 || true
     die "nginx -t failed on the new upstream; the old nginx file was restored and nothing was reloaded"
   fi
   $NGINX_RELOAD_CMD
   if ! verify_through_nginx; then
     log "the new version failed the check through nginx; switching back"
-    cp "$NGX_FILE.deploy-bak" "$NGX_FILE"
+    cp "$NGX_FILE.deploy-bak" "$NGX_FILE" && rm -f "$NGX_FILE.deploy-bak"
     if $NGINX_TEST_CMD; then $NGINX_RELOAD_CMD; else log "WARNING: could not reload the restored nginx file; check nginx by hand"; fi
     compose "$NEW" down --remove-orphans >/dev/null 2>&1 || true
     die "the new version failed the check through nginx and was rolled back"
@@ -304,7 +309,7 @@ rollback_bluegreen() {
   wait_healthy "$BACK" || { show_logs "$BACK"; compose "$BACK" stop || true; die "the previous version did not become healthy; nothing was switched"; }
   cp "$NGX_FILE" "$NGX_FILE.deploy-bak"
   point_nginx_at "$BACK"
-  if ! $NGINX_TEST_CMD; then cp "$NGX_FILE.deploy-bak" "$NGX_FILE"; compose "$BACK" stop || true; die "nginx -t failed; nothing was switched"; fi
+  if ! $NGINX_TEST_CMD; then cp "$NGX_FILE.deploy-bak" "$NGX_FILE" && rm -f "$NGX_FILE.deploy-bak"; compose "$BACK" stop || true; die "nginx -t failed; nothing was switched"; fi
   $NGINX_RELOAD_CMD
   verify_through_nginx || log "WARNING: the check through nginx failed after the rollback; look at nginx now"
   rm -f "$NGX_FILE.deploy-bak"
