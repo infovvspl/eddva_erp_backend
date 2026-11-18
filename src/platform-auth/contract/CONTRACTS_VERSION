@@ -2,9 +2,9 @@
 # scripts/sync-contract-files.cjs when the contract changes.
 source: eddva-contracts
 branch: integration/foundation-local
-commit: 2df449039a2a66c31f9106c66c9e0d45d3613cdf
-short: 2df4490
-subject: contracts: Single Super Admin Phase A (token version 2, platform login/admin-user API, LMS console API, ERP admin reads, single-module endpoint, error codes, plan)
+commit: 291da7a9e555223771ca7af33d11afdde5cc1483
+short: 291da7a
+subject: contracts: the other LMS uses the existing CORS rule (no new setting)
 copied: 2026-11-18
 files:
   permission-modules.ts: permissions.yaml, the module and the allowed scopes of every permission key
