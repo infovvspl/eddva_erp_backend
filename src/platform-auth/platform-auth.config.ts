@@ -1,3 +1,5 @@
+import { readPeerHttpAllowedHosts } from './peer-http';
+
 /**
  * Settings of the platform-token guard (WP3b).
  *
@@ -7,7 +9,7 @@
  *
  * OFF (the default): the JWKS and issuer variables are IGNORED (with a warning if they are set), so a deployment that
  * has the flag off can never fail because of them, and nothing is fetched or verified.
- * ON: both are required, the JWKS address must be https (a local address may be http, for development), and a missing or
+ * ON: both are required, the JWKS address must be https (http only for a host in PEER_HTTP_ALLOWED_HOSTS; default loopback), and a missing or
  * malformed value stops the application at start-up.
  *
  * NOTE: the names PLATFORM_JWKS_URL and PLATFORM_ISSUER are the ones the abandoned feat/platform-token branch also uses.
@@ -28,8 +30,6 @@ export class PlatformAuthConfigError extends Error {
     super(`Invalid platform-token configuration: ${message}`);
   }
 }
-
-const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '::1', '[::1]']);
 
 function text(value: string | undefined): string | null {
   const v = (value ?? '').trim();
@@ -60,8 +60,11 @@ export function loadPlatformAuthConfig(env: NodeJS.ProcessEnv = process.env): Pl
   } catch {
     throw new PlatformAuthConfigError('PLATFORM_JWKS_URL is not a valid URL');
   }
-  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && LOCAL_HOSTS.has(url.hostname))) {
-    throw new PlatformAuthConfigError('PLATFORM_JWKS_URL must be https (http is accepted only for a local address)');
+  const allowedHttp = readPeerHttpAllowedHosts(env);
+  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && allowedHttp.includes(url.hostname.toLowerCase()))) {
+    throw new PlatformAuthConfigError('PLATFORM_JWKS_URL must be https (http is accepted only for a host listed in PEER_HTTP_ALLOWED_HOSTS; by default only a local address)');
   }
-  return { enabled: true, jwksUrl: url.toString(), issuer: issuer!, warnings: [] };
+  const warnings: string[] = [];
+  if (url.protocol === 'http:' && env.NODE_ENV === 'production') warnings.push(`PLATFORM_JWKS_URL uses plain http to ${url.hostname} (allowed by PEER_HTTP_ALLOWED_HOSTS): keep it on a private network`);
+  return { enabled: true, jwksUrl: url.toString(), issuer: issuer!, warnings };
 }

@@ -1,11 +1,11 @@
 # Where the files in this folder come from. COPIES of files in the eddva-contracts repo, refreshed with
 # scripts/sync-contract-files.cjs when the contract changes.
 source: eddva-contracts
-branch: feature/wp0-contracts
-commit: bf6c8da161873250f71f23a3cda2a57cd094a89c
-short: bf6c8da
-subject: feat(modules,errors): erp.fees and erp.hr paths confirmed, MODULE_CHECK_UNAVAILABLE (503), WP3c decisions and backlog
-copied: 2026-11-16
+branch: integration/foundation-local
+commit: 2df449039a2a66c31f9106c66c9e0d45d3613cdf
+short: 2df4490
+subject: contracts: Single Super Admin Phase A (token version 2, platform login/admin-user API, LMS console API, ERP admin reads, single-module endpoint, error codes, plan)
+copied: 2026-11-18
 files:
   permission-modules.ts: permissions.yaml, the module and the allowed scopes of every permission key
   authorize-vectors.json: token/authorize-vectors.json, the golden cases (authorize and lists)

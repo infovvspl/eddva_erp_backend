@@ -49,6 +49,8 @@ fs.writeFileSync(
 
 // 2. the golden cases every verifier must pass
 fs.copyFileSync(path.join(contracts, 'token', 'authorize-vectors.json'), path.join(out, 'authorize-vectors.json'));
+// 2b. the Super Admin token vectors and example (Single Super Admin)
+for (const f of ['super-admin-vectors.json', 'platform-token-super-admin.example.json']) fs.copyFileSync(path.join(contracts, 'token', f), path.join(out, f));
 
 // 3. where they came from
 const commit = sh('git rev-parse HEAD');

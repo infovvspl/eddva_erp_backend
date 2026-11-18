@@ -102,6 +102,9 @@ export class PlatformTokenVerifier {
     }
     if (alg !== 'RS256') throw new PlatformTokenError(`algorithm ${alg ?? '(none)'} is not RS256`);
     if (!kid) throw new PlatformTokenError('no kid in the header');
+    // Super Admin keys (ids start with "sa-") are published in the same key list. A user token is never signed by one, so a token
+    // that names one is refused before any key is looked at: a Super Admin key can never stand in for a user key.
+    if (kid.startsWith('sa-')) throw new PlatformTokenError('a Super Admin key is not a user key');
 
     try {
       const { payload } = await jwtVerify(token, this.keys, {

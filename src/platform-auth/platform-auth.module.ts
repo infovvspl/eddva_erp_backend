@@ -1,5 +1,10 @@
 import { Global, Logger, Module } from '@nestjs/common';
 import { PlatformSampleController } from './sample.controller';
+import { SUPER_ADMIN_CONFIG, loadSuperAdminConfig } from './super-admin/super-admin.config';
+import type { SuperAdminConfig } from './super-admin/super-admin.config';
+import { SuperAdminController } from './super-admin/super-admin.controller';
+import { SUPER_ADMIN_VERIFIER, SuperAdminGuard } from './super-admin/super-admin.guard';
+import { SuperAdminKeyStore, SuperAdminVerifier } from './super-admin/super-admin-keys';
 import { BranchWriteGate } from './branch-write-gate';
 import { PLATFORM_AUTH_CONFIG, loadPlatformAuthConfig } from './platform-auth.config';
 import type { PlatformAuthConfig } from './platform-auth.config';
@@ -16,7 +21,7 @@ import { PlatformTokenVerifier } from './platform-token.verifier';
  */
 @Global()
 @Module({
-  controllers: [PlatformSampleController],
+  controllers: [PlatformSampleController, SuperAdminController],
   providers: [
     {
       provide: PLATFORM_AUTH_CONFIG,
@@ -33,6 +38,22 @@ import { PlatformTokenVerifier } from './platform-token.verifier';
       inject: [PLATFORM_AUTH_CONFIG],
       useFactory: (config: PlatformAuthConfig) => (config.enabled ? PlatformTokenVerifier.fromConfig({ jwksUrl: config.jwksUrl!, issuer: config.issuer! }) : null),
     },
+    {
+      provide: SUPER_ADMIN_CONFIG,
+      useFactory: (): SuperAdminConfig => {
+        const config = loadSuperAdminConfig();
+        const logger = new Logger('SuperAdmin');
+        for (const warning of config.warnings) logger.warn(warning);
+        if (config.enabled) logger.log(`Super Admin endpoints ENABLED (issuer ${config.issuer})`);
+        return config;
+      },
+    },
+    {
+      provide: SUPER_ADMIN_VERIFIER,
+      inject: [SUPER_ADMIN_CONFIG],
+      useFactory: (config: SuperAdminConfig) => (config.enabled ? new SuperAdminVerifier(config.issuer!, 'erp', new SuperAdminKeyStore(config.jwksUrl!)) : null),
+    },
+    SuperAdminGuard,
     PlatformTenantResolver,
     BranchWriteGate,
     PlatformTokenGuard,
