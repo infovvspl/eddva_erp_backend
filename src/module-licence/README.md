@@ -52,6 +52,7 @@ institute is told so first.
 | `/api/auth/*` | core login and profile |
 | `/api/dashboard/summary` | cross-module summary of what the signed-in user already reached |
 | `/api/users/*` | core ERP users |
+| `/api/platform/admin/*` | the Super Admin's read-only admin endpoints (a Super Admin token, not a module user) |
 | `/api/platform/sample/departments` | the platform-token sample (its permission key has its own module check) |
 | `/audit-logs` | core audit trail |
 | `/erp-modules/enabled` | the navigation list itself |
@@ -64,6 +65,8 @@ A test compares this list with the real route table, so a new exempt route needs
 - `POST /api/auth/login` (AuthController)
 - `GET /api/auth/me` (AuthController)
 - `GET /api/dashboard/summary` (DashboardController)
+- `GET /api/platform/admin/tenants` (SuperAdminController)
+- `GET /api/platform/admin/whoami` (SuperAdminController)
 - `GET /api/platform/sample/departments` (PlatformSampleController)
 - `PATCH /api/users/:id/admin-role` (CoreUsersController)
 - `GET /api/users` (CoreUsersController)
