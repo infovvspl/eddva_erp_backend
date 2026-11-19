@@ -108,7 +108,7 @@ export class PaymentsService {
             },
           );
         }
-        const receipt_no = await this.numbering.next('RECEIPT', tx);
+        const receipt_no = await this.numbering.next(actor.institute_id, 'RECEIPT', tx);
         const payment = await tx.hostelFeePayment.create({
           data: {
             institute_id: actor.institute_id,

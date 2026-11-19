@@ -36,12 +36,14 @@ describe('NumberingService', () => {
   });
 
   it('should generate document number with padded counter', async () => {
-    mockPrismaService.$queryRaw.mockResolvedValue([
-      { currentNumber: 5, prefix: 'PO/2026-27/' },
-    ]);
+    // the institute's counter is advanced (5), and the institute has no custom prefix (no format row)
+    mockPrismaService.$queryRaw
+      .mockResolvedValueOnce([{ last_number: 5 }])
+      .mockResolvedValueOnce([]);
 
     const docNum = await service.generateNextNumber(
       DocumentType.SP_PURCHASE_ORDER,
+      'inst-1',
       new Date('2026-05-01'),
     );
     expect(docNum).toBe('PO/2026-27/00005');

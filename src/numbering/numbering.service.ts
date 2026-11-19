@@ -1,6 +1,15 @@
 import { Injectable } from '@nestjs/common';
 import { DocumentType } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { isSeriesKey, SERIES, type SeriesKey } from './document-series';
+import { getDocumentFormat, renderYearly, standardYearlyPrefix } from './document-formats';
+import { nextInstituteNumber, type RawClient } from './institute-sequence';
+
+/** The per-institute series of a DocumentType. Voucher types are numbered by Accounts itself (per financial year row). */
+function seriesOf(documentType: DocumentType): SeriesKey {
+  if (!isSeriesKey(documentType)) throw new Error(`No per-institute number series for ${documentType}`);
+  return documentType;
+}
 
 @Injectable()
 export class NumberingService {
@@ -53,60 +62,39 @@ export class NumberingService {
   }
 
   /**
-   * Concurrency-safe document number generation using atomic transaction with row locking
+   * The next number of a document kind FOR ONE INSTITUTE, e.g. `SI/2026-27/00043`. The counter is per institute and per
+   * financial year (see institute-sequence.ts); the first number of a year continues from the institute's highest existing
+   * one. An institute prefix, if set, gives `EDN/2026-27/0044`. Pass the caller's transaction so a failed save gives the
+   * number back. Before 19 Nov 2026 this was one counter shared by every institute.
    */
   async generateNextNumber(
     documentType: DocumentType,
+    instituteId: string,
     date: Date = new Date(),
     txPrisma?: any,
   ): Promise<string> {
-    const client = txPrisma || this.prisma;
+    const client: RawClient = txPrisma || this.prisma;
+    const series = seriesOf(documentType);
+    if (!SERIES[series].yearly) throw new Error(`${documentType} is a code; use generateNextCode`);
     const fy = this.getFinancialYear(date);
-    const prefix = this.getPrefix(documentType, fy);
-
-    // Upsert sequence atomically within transaction
-    const sequence = await client.$queryRaw`
-      INSERT INTO number_sequences (id, "documentType", "financialYear", prefix, "currentNumber")
-      VALUES (gen_random_uuid(), ${documentType}::"DocumentType", ${fy}, ${prefix}, 1)
-      ON CONFLICT ("documentType", "financialYear")
-      DO UPDATE SET "currentNumber" = number_sequences."currentNumber" + 1
-      RETURNING "currentNumber", prefix;
-    `;
-
-    const row = sequence[0];
-    const nextNum = row.currentNumber;
-    const paddedNum = String(nextNum).padStart(5, '0');
-
-    return `${row.prefix}${paddedNum}`;
+    const n = await nextInstituteNumber(client, { instituteId, series, financialYear: fy, seedPrefix: standardYearlyPrefix(series, fy) });
+    return renderYearly(series, fy, n, await getDocumentFormat(client, instituteId, series));
   }
 
   /**
-   * Concurrency-safe code generation for master data (vendor/customer/item/
-   * warehouse codes) that must NOT reset every financial year. Reuses the
-   * same number_sequences table and atomic upsert as generateNextNumber(),
-   * keyed on a fixed pseudo financial-year ("GLOBAL") instead of one derived
-   * from a date, so the sequence never resets.
+   * The next master-data code FOR ONE INSTITUTE (customer `CN/00002`, vendor `VN/...`, item `IT/...`). Codes never reset:
+   * one counter per institute, stored under financial year "ALL", continuing from the institute's highest existing code.
    */
   async generateNextCode(
     documentType: DocumentType,
     prefix: string,
+    instituteId: string,
     txPrisma?: any,
   ): Promise<string> {
-    const client = txPrisma || this.prisma;
-    const fy = 'GLOBAL';
-
-    const sequence = await client.$queryRaw`
-      INSERT INTO number_sequences (id, "documentType", "financialYear", prefix, "currentNumber")
-      VALUES (gen_random_uuid(), ${documentType}::"DocumentType", ${fy}, ${prefix}, 1)
-      ON CONFLICT ("documentType", "financialYear")
-      DO UPDATE SET "currentNumber" = number_sequences."currentNumber" + 1
-      RETURNING "currentNumber", prefix;
-    `;
-
-    const row = sequence[0];
-    const nextNum = row.currentNumber;
-    const paddedNum = String(nextNum).padStart(5, '0');
-
-    return `${row.prefix}${paddedNum}`;
+    const client: RawClient = txPrisma || this.prisma;
+    const series = seriesOf(documentType);
+    if (SERIES[series].yearly) throw new Error(`${documentType} is a yearly document; use generateNextNumber`);
+    const n = await nextInstituteNumber(client, { instituteId, series, financialYear: 'ALL', seedPrefix: prefix });
+    return `${prefix}${String(n).padStart(5, '0')}`;
   }
 }

@@ -59,6 +59,7 @@ export class VendorsService {
     const vendor_code = await this.numbering.generateNextCode(
       DocumentType.SP_VENDOR,
       'VN/',
+      instituteId,
     );
     const vendor = await this.prisma.spVendor.create({
       data: {

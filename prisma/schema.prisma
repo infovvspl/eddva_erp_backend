@@ -127,6 +127,36 @@ model RolePermission {
   @@map("role_permissions")
 }
 
+/// One document-number counter per institute, series and financial year (fix/erp-document-numbering).
+/// series = the document kind (SP_SALES_INVOICE, HOSTEL_RECEIPT, ...); financial_year = "2026-27", or "ALL" for codes that
+/// never reset (customer, vendor, item). The first number of a series continues from the institute's own highest existing
+/// number of that kind and year. Replaces number_sequences, which was ONE counter shared by every institute.
+model InstituteDocumentSequence {
+  id             Int      @id @default(autoincrement())
+  institute_id   String
+  series         String
+  financial_year String
+  last_number    Int
+  created_at     DateTime @default(now())
+  updated_at     DateTime @updatedAt
+
+  @@unique([institute_id, series, financial_year], map: "institute_document_sequences_key")
+  @@map("institute_document_sequences")
+}
+
+/// Optional institute prefix for a yearly series, e.g. EDN -> "EDN/2026-27/0001". No row = the standard format.
+model InstituteDocumentFormat {
+  institute_id String
+  series       String
+  prefix       String
+  width        Int      @default(5)
+  updated_at   DateTime @updatedAt
+
+  @@id([institute_id, series])
+  @@map("institute_document_formats")
+}
+
+/// Superseded by InstituteDocumentSequence (one counter for ALL institutes). Kept, no longer written.
 model NumberSequence {
   id            String       @id @default(uuid())
   documentType  DocumentType
