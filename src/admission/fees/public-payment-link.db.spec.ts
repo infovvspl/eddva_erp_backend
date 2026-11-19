@@ -206,7 +206,7 @@ suite(
       expect(row[0].e.getTime()).toBeGreaterThan(Date.now());
       const token = link.path.split('t=')[1];
       const res = await summary(ids.a1, { t: token }).expect(200);
-      expect(res.body.data).toMatchObject({
+      expect((res.body as { data: unknown }).data).toMatchObject({
         applicant_name: 'Child a1',
         application_number: 'APP/2026-27/00041',
         fee_structure_configured: true,
