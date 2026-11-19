@@ -123,6 +123,7 @@ export class SalesOrdersService {
     const so = await this.prisma.$transaction(async (tx) => {
       const so_number = await this.numbering.generateNextNumber(
         DocumentType.SP_SALES_ORDER,
+        instituteId,
         soDate,
         tx,
       );

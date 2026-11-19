@@ -189,6 +189,7 @@ describe('DonationsService', () => {
       expect(d.status).toBe('received');
       expect(db.$transaction).toHaveBeenCalledTimes(1); // create + receive share one transaction
       expect(numbering.next).toHaveBeenCalledWith(
+        'inst-1', // the caller's institute: numbers are per institute
         'DONATION_RECEIPT',
         db,
         expect.any(Date),

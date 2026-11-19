@@ -235,7 +235,7 @@ export class GatePassesService {
           statuses: OPEN_STATUSES,
           blockIfOut: true,
         });
-        const pass_no = await this.numbering.next('GATE_PASS', tx);
+        const pass_no = await this.numbering.next(actor.institute_id, 'GATE_PASS', tx);
         const pass = await tx.hostelGatePass.create({
           data: {
             institute_id: actor.institute_id,

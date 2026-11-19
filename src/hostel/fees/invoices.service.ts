@@ -131,7 +131,7 @@ export class InvoicesService {
     let invoice: InvoiceRow;
     try {
       invoice = await this.prisma.$transaction(async (tx) => {
-        const invoice_no = await this.numbering.next('INVOICE', tx);
+        const invoice_no = await this.numbering.next(actor.institute_id, 'INVOICE', tx);
         return tx.hostelFeeInvoice.create({
           data: {
             institute_id: actor.institute_id,

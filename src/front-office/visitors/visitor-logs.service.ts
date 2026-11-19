@@ -100,9 +100,10 @@ export class VisitorLogsService {
       throw new ConflictException(`Visitor #${visitor.visitor_id} already has an active visit (log #${activeVisit.log_id})`);
     }
 
-    const badgeNumber = await this.numbering.generateNextNumber(DocumentType.VISITOR_BADGE);
+    const badgeNumber = await this.numbering.generateNextNumber(DocumentType.VISITOR_BADGE, institute_id);
     const badgeInUse = await this.prisma.frontOfficeVisitorLog.findFirst({
-      where: { badge_number: badgeNumber, status: 'checked_in' },
+      // badge numbers are per institute now: another institute's visitor with the same number is not a clash
+      where: { badge_number: badgeNumber, status: 'checked_in', institute_id },
     });
     if (badgeInUse) {
       throw new ConflictException(`Badge "${badgeNumber}" is already assigned to an active visit`);
