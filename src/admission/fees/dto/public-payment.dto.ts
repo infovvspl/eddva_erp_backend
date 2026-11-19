@@ -1,11 +1,16 @@
-import { IsNotEmpty, IsString } from 'class-validator';
-import { ApiProperty } from '@nestjs/swagger';
+import { IsNotEmpty, IsOptional, IsString } from 'class-validator';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
 export class CreateRazorpayOrderDto {
-  @ApiProperty({ example: 'ADM-2027-00042', description: 'The application_number shown on the payment link/receipt — proves the caller actually has the link' })
+  @ApiPropertyOptional({ description: 'The token from the payment link (?t=...). Required.' })
+  @IsOptional()
   @IsString()
-  @IsNotEmpty()
-  application_number: string;
+  token?: string;
+
+  @ApiPropertyOptional({ description: 'OLD links only, and only while ADMISSION_PUBLIC_PAYMENT_AUTH=both: the application number from the link.' })
+  @IsOptional()
+  @IsString()
+  application_number?: string;
 }
 
 export class VerifyRazorpayPaymentDto extends CreateRazorpayOrderDto {

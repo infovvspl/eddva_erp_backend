@@ -3986,6 +3986,9 @@ model AdmissionApplication {
   program_id         Int
   program            AdmissionProgram           @relation(fields: [program_id], references: [program_id])
   application_number String                     @unique
+  /// SHA-256 (hex) of the parent payment-link token (fix/erp-admission-payment-link). The token itself is shown once to staff.
+  public_payment_token_hash       String?
+  public_payment_token_expires_at DateTime?
   source_enquiry_id  Int?                       @unique
   source_enquiry     AdmissionEnquiry?          @relation(fields: [source_enquiry_id], references: [enquiry_id])
   application_date   DateTime                   @db.Date

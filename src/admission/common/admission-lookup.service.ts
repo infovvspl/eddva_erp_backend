@@ -1,6 +1,7 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
+import { paymentTokenMatches } from '../fees/payment-token';
 
 /**
  * Institute-scoped existence checks shared by every Admission service. Each
@@ -10,6 +11,8 @@ import { PrismaService } from '../../prisma/prisma.service';
  */
 @Injectable()
 export class AdmissionLookupService {
+  private readonly logger = new Logger('AdmissionPublicPayment');
+
   constructor(private readonly prisma: PrismaService) {}
 
   private db(tx?: Prisma.TransactionClient): Prisma.TransactionClient {
@@ -56,19 +59,34 @@ export class AdmissionLookupService {
   }
 
   /**
-   * No-login lookup for the parent payment link: the application_id in the
-   * URL alone is not enough — the application_number (shared with the
-   * parent, not sequentially guessable alongside the id) must also match.
-   * Institute scoping comes from the matched row itself, since the caller
-   * has no session/institute context at all.
+   * No-login lookup for the parent payment link (`/admission/pay/<id>?t=<token>`, see PaymentLinkService). The token must be
+   * the application's current, unexpired one. Every failure gives the same 404, so nothing can be learnt by trying.
+   * ADMISSION_PUBLIC_PAYMENT_AUTH:
+   *   token (default)  only the token is accepted
+   *   both             for a short transition: the old id + application_number pair is accepted too, with a warning,
+   *                    so links sent before the change keep working. The pair is guessable (both come from counters
+   *                    shared by every institute), so switch back to token as soon as possible.
+   * Institute scoping comes from the matched row itself: the caller has no session.
    */
-  async applicationForPublicPayment(id: number, applicationNumber: string, tx?: Prisma.TransactionClient) {
+  async applicationForPublicPayment(id: number, creds: { token?: string; applicationNumber?: string }, tx?: Prisma.TransactionClient) {
+    const notFound = () => new NotFoundException('Application not found');
     const row = await this.db(tx).admissionApplication.findFirst({
-      where: { application_id: id, application_number: applicationNumber, deleted_at: null },
+      where: { application_id: id, deleted_at: null },
       include: { applicant: true },
     });
-    if (!row) throw new NotFoundException('Application not found');
-    return row;
+    if (!row) throw notFound();
+    const token = creds.token?.trim();
+    if (token) {
+      const live = row.public_payment_token_expires_at !== null && row.public_payment_token_expires_at.getTime() > Date.now();
+      if (live && paymentTokenMatches(token, row.public_payment_token_hash)) return row;
+      throw notFound();
+    }
+    const legacyAllowed = (process.env.ADMISSION_PUBLIC_PAYMENT_AUTH ?? '').trim().toLowerCase() === 'both';
+    if (legacyAllowed && creds.applicationNumber && creds.applicationNumber === row.application_number) {
+      this.logger.warn(`Parent payment page opened for application ${id} with the OLD guessable link (application number); send a new link and set ADMISSION_PUBLIC_PAYMENT_AUTH=token`);
+      return row;
+    }
+    throw notFound();
   }
 
   async session(

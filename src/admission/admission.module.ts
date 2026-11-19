@@ -45,6 +45,7 @@ import { FeeStructuresService } from './fees/fee-structures.service';
 import { AdmissionPaymentsService } from './fees/admission-payments.service';
 import { RazorpayService } from './fees/razorpay.service';
 import { PublicPaymentController } from './fees/public-payment.controller';
+import { PaymentLinkService } from './fees/payment-link.service';
 import {
   ApplicationConfirmationController,
   ConfirmationsController,
@@ -114,6 +115,7 @@ import { DashboardService } from './dashboard/dashboard.service';
     ReportsService,
     DashboardService,
     RazorpayService,
+    PaymentLinkService,
   ],
   exports: [DashboardService],
 })

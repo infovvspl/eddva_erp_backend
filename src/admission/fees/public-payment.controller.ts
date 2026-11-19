@@ -9,13 +9,10 @@ import { CreateRazorpayOrderDto, VerifyRazorpayPaymentDto } from './dto/public-p
 import type { AdmissionPlatformUser } from '../auth/admission-auth.service';
 
 /**
- * No-login surface: the parent pays via a link shared after the offer is
- * accepted, never signs into the Admission platform. Every route here is
- * gated by application_id + application_number together (see
- * `AdmissionLookupService.applicationForPublicPayment`) rather than any
- * session — this is a lighter bar than a real auth check and is meant for
- * a test/demo Razorpay flow; a production deployment should hand the
- * parent a signed, single-use payment link instead of a guessable pair.
+ * No-login surface: the parent pays via the link staff send after the offer is accepted
+ * (`/admission/pay/<id>?t=<token>`, issued by POST api/admission/applications/:id/payment-link). Every route needs the
+ * link's token (see `AdmissionLookupService.applicationForPublicPayment`); any failure is the same 404. Until 19 Nov 2026
+ * these routes accepted id + application_number, which could be guessed for any institute's applicant.
  */
 @ApiTags('Admission / Public Fee Payment (no login)')
 @Controller('api/admission/public/fees')
@@ -30,9 +27,12 @@ export class PublicPaymentController {
   @Get(':applicationId/summary')
   @ApiOperation({ summary: 'Fee summary for the parent payment page' })
   @ApiParam({ name: 'applicationId', example: 42 })
-  async summary(@Param('applicationId', ParseIntPipe) applicationId: number, @Query('application_number') applicationNumber: string) {
-    if (!applicationNumber) throw new BadRequestException('application_number query param is required');
-    const application = await this.lookup.applicationForPublicPayment(applicationId, applicationNumber);
+  async summary(
+    @Param('applicationId', ParseIntPipe) applicationId: number,
+    @Query('t') token?: string,
+    @Query('application_number') applicationNumber?: string,
+  ) {
+    const application = await this.lookup.applicationForPublicPayment(applicationId, { token, applicationNumber });
     const summary = await computeFeeSummary(this.prisma, application);
     return {
       application_number: application.application_number,
@@ -45,7 +45,7 @@ export class PublicPaymentController {
   @ApiOperation({ summary: 'Create a Razorpay order for the outstanding admission fee balance' })
   @ApiParam({ name: 'applicationId', example: 42 })
   async createOrder(@Param('applicationId', ParseIntPipe) applicationId: number, @Body() dto: CreateRazorpayOrderDto) {
-    const application = await this.lookup.applicationForPublicPayment(applicationId, dto.application_number);
+    const application = await this.lookup.applicationForPublicPayment(applicationId, { token: dto.token, applicationNumber: dto.application_number });
     const summary = await computeFeeSummary(this.prisma, application);
 
     if (!summary.fee_structure_configured) {
@@ -63,7 +63,7 @@ export class PublicPaymentController {
   @ApiOperation({ summary: 'Verify a Razorpay payment and record it against the admission fee' })
   @ApiParam({ name: 'applicationId', example: 42 })
   async verify(@Param('applicationId', ParseIntPipe) applicationId: number, @Body() dto: VerifyRazorpayPaymentDto) {
-    const application = await this.lookup.applicationForPublicPayment(applicationId, dto.application_number);
+    const application = await this.lookup.applicationForPublicPayment(applicationId, { token: dto.token, applicationNumber: dto.application_number });
 
     this.razorpay.verifySignature(dto.razorpay_order_id, dto.razorpay_payment_id, dto.razorpay_signature);
     // Never trust a client-supplied amount — read back what Razorpay actually captured.

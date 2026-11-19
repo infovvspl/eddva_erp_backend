@@ -30,6 +30,7 @@ import {
   QueryFeeStructureDto,
   UpdateFeeStructureDto,
 } from './dto/fee.dto';
+import { PaymentLinkService } from './payment-link.service';
 
 const GUARDS = [
   AdmissionJwtGuard,
@@ -95,7 +96,10 @@ export class FeeStructuresController {
 @UseGuards(...GUARDS)
 @Controller('api/admission/applications/:applicationId')
 export class ApplicationPaymentsController {
-  constructor(private readonly svc: AdmissionPaymentsService) {}
+  constructor(
+    private readonly svc: AdmissionPaymentsService,
+    private readonly links: PaymentLinkService,
+  ) {}
 
   @Post('pay-admission-fee')
   @RequirePermission({ resource: 'admission_payments', action: 'record' })
@@ -110,6 +114,19 @@ export class ApplicationPaymentsController {
     @Body() dto: PayAdmissionFeeDto,
   ) {
     return this.svc.record(user, applicationId, dto);
+  }
+
+  @Post('payment-link')
+  @RequirePermission({ resource: 'admission_payments', action: 'record' })
+  @ApiOperation({
+    summary: 'Create the parent payment link (no-login page). Shown once; a new link stops the previous one',
+  })
+  @ApiParam({ name: 'applicationId', example: 1 })
+  paymentLink(
+    @AdmissionUser() user: AdmissionPlatformUser,
+    @Param('applicationId', ParseIntPipe) applicationId: number,
+  ) {
+    return this.links.issue(user, applicationId);
   }
 
   @Get('admission-payments')
