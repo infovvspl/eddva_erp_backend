@@ -5,6 +5,8 @@ import { LibInstituteAdminViewOnlyGuard } from '../auth/lib-institute-admin-view
 import { LibPermissionsGuard } from '../auth/lib-permissions.guard';
 import { RequirePermission } from '../auth/require-permissions.decorator';
 import { DashboardService } from './dashboard.service';
+import { LibUser } from '../auth/lib-user.decorator';
+import type { LibPlatformUser } from '../auth/lib-auth.service';
 
 @ApiTags('Library / Dashboard')
 @ApiBearerAuth()
@@ -18,7 +20,11 @@ export class DashboardController {
   @ApiOperation({ summary: 'Library dashboard summary (catalog, members, issues, reservations, fines)' })
   @ApiQuery({ name: 'from', required: false, example: '2026-08-01' })
   @ApiQuery({ name: 'to', required: false, example: '2026-08-31' })
-  getSummary(@Query('from') from?: string, @Query('to') to?: string) {
-    return this.dashboardService.getSummary(from, to);
+  getSummary(
+    @LibUser() user: LibPlatformUser,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+  ) {
+    return this.dashboardService.getSummary(user.institute_id, from, to);
   }
 }
