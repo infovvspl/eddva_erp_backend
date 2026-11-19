@@ -6,6 +6,7 @@ import { RegisterGpsDeviceDto } from './dto/register-gps-device.dto';
 import { IngestLocationDto } from './dto/ingest-location.dto';
 import { TriggerAlertDto } from './dto/trigger-alert.dto';
 import { CreateVehicleMaintenanceDto } from './dto/create-maintenance.dto';
+import { issueDeviceKey, toPublicDevice } from './ingest-auth/device-keys';
 
 @Injectable()
 export class TrackingService {
@@ -28,22 +29,30 @@ export class TrackingService {
       data: { vehicle_id: vehicleId, device_serial: dto.device_serial, sim_number: dto.sim_number, installed_date: dto.installed_date ? new Date(dto.installed_date) : undefined },
     });
     await this.audit.log({ userId: actorId, entityType: TRANSPORT_ENTITY.GPS_DEVICE, entityId: String(device.device_id), action: 'create', metadata: { vehicle_id: vehicleId } });
-    return device;
+    return toPublicDevice(device);
   }
 
+  /** The vehicle's devices. Never the key hash: only whether a key has been issued, and when. */
   async getDevices(instituteId: string, vehicleId: number) {
     await this.assertVehicleExists(instituteId, vehicleId);
-    return this.prisma.transportGpsDevice.findMany({ where: { vehicle_id: vehicleId } });
+    const devices = await this.prisma.transportGpsDevice.findMany({ where: { vehicle_id: vehicleId }, orderBy: { device_id: 'asc' } });
+    return devices.map(toPublicDevice);
   }
 
-  // ─── Location Ingestion (public — no institute scoping available) ──────
+  /**
+   * Issues the device's ingest key, or replaces it (the old key stops working at once). The key is returned here only, once;
+   * the database keeps its SHA-256. Limited to devices of the caller's institute. Audited without the key.
+   */
+  async issueDeviceSecret(instituteId: string, deviceId: number, actorId?: string) {
+    return issueDeviceKey(this.prisma, this.audit, instituteId, deviceId, actorId, 'api');
+  }
+
+  // ─── Location Ingestion (called by the GPS units) ──────────────────────
 
   /**
-   * Deliberately unauthenticated, matching the source project's design
-   * (see TrackingController comment: "Could be unguarded or use
-   * device-specific token in prod"). No auth/RBAC change here — this is a
-   * pre-existing design decision being preserved, not a new gap introduced
-   * by this port.
+   * Stores one position. Who may call it is decided before this runs, by TrackingIngestAuthService (TRACKING_INGEST_AUTH:
+   * off | log | enforce) and IngestRateLimiter, in TrackingIngestController. Until 19 Nov 2026 this endpoint took no
+   * credentials at all.
    */
   /** log_id is a Postgres bigint (Prisma returns a native JS BigInt for it, which neither JSON.stringify nor the response interceptor can serialize) — always surface it as a string. */
   private serializeLog<T extends { log_id: bigint }>(log: T) {

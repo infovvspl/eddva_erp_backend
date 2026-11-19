@@ -2487,14 +2487,18 @@ model TransportDriverVehicleHistory {
 }
 
 model TransportGpsDevice {
-  device_id      Int              @id @default(autoincrement())
-  vehicle_id     Int
-  vehicle        TransportVehicle @relation(fields: [vehicle_id], references: [vehicle_id])
-  device_serial  String
-  sim_number     String?
-  installed_date DateTime?        @db.Date
-  created_at     DateTime         @default(now())
-  updated_at     DateTime         @updatedAt
+  device_id               Int              @id @default(autoincrement())
+  vehicle_id              Int
+  vehicle                 TransportVehicle @relation(fields: [vehicle_id], references: [vehicle_id])
+  device_serial           String
+  sim_number              String?
+  installed_date          DateTime?        @db.Date
+  created_at              DateTime         @default(now())
+  updated_at              DateTime         @updatedAt
+  /// SHA-256 (hex) of the device's ingest key `gpsd_<device_id>_<random>`. The key itself is shown once and never stored.
+  /// Null = no key issued yet (the device can send only while TRACKING_INGEST_AUTH is off or log).
+  ingest_secret_hash      String?
+  ingest_secret_issued_at DateTime?
 
   @@index([vehicle_id])
   @@map("transport_vehicle_gps_devices")

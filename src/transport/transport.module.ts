@@ -19,6 +19,8 @@ import { DriversService } from './drivers/drivers.service';
 import { TrackingController } from './tracking/tracking.controller';
 import { TrackingIngestController } from './tracking/tracking-ingest.controller';
 import { TrackingService } from './tracking/tracking.service';
+import { TrackingIngestAuthService } from './tracking/ingest-auth/tracking-ingest-auth.service';
+import { IngestRateLimiter } from './tracking/ingest-auth/ingest-rate-limiter';
 
 import { FeesController } from './fees/fees.controller';
 import { FeesService } from './fees/fees.service';
@@ -46,6 +48,8 @@ import { AccountsCoreModule } from '../accounts/accounts-core.module';
     PassengersService,
     DriversService,
     TrackingService,
+    TrackingIngestAuthService,
+    IngestRateLimiter,
     FeesService,
     DashboardService,
   ],
