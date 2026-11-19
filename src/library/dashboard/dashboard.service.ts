@@ -1,11 +1,13 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
+import { requireInstituteId } from '../../common/utils/require-institute.util';
 
 /**
- * Library models have no institute_id field (not institute-scoped), same as
- * Front-Office/Inventory/Canteen/Sports — all metrics are platform-wide.
- * `overdue` status is precomputed by lib-scheduler.service.ts, so counting
- * it directly is cheap.
+ * The library summary in the shape the ERP web's all-modules dashboard reads (catalog, members, issues,
+ * reservations, fines). Every figure is limited to ONE institute: the library tables carry institute_id, and a
+ * missing institute is refused (requireInstituteId) instead of becoming a count across every institute.
+ * `overdue` status is precomputed by lib-scheduler.service.ts, so counting it directly is cheap.
+ * The library's own page uses LibDashboardService (GET api/library/dashboard/summary).
  */
 @Injectable()
 export class DashboardService {
@@ -19,7 +21,8 @@ export class DashboardService {
     };
   }
 
-  async getSummary(from?: string, to?: string) {
+  async getSummary(instituteId: string, from?: string, to?: string) {
+    const institute_id = requireInstituteId(instituteId);
     const createdRange = this.dateRange(from, to);
 
     const [
@@ -35,25 +38,41 @@ export class DashboardService {
       finesByStatus,
       reservationsByStatus,
     ] = await Promise.all([
-      this.prisma.libBook.count(),
-      this.prisma.libBookCopy.count(),
-      this.prisma.libBookCopy.count({ where: { status: 'available' } }),
-      this.prisma.libMember.count(),
-      this.prisma.libMember.count({ where: { status: 'active' } }),
-      this.prisma.libIssueRecord.groupBy({ by: ['status'], _count: { _all: true } }),
-      this.prisma.libIssueRecord.count({ where: { issue_date: createdRange } }),
-      this.prisma.libIssueRecord.count({ where: { return_date: createdRange } }),
+      this.prisma.libBook.count({ where: { institute_id } }),
+      this.prisma.libBookCopy.count({ where: { institute_id } }),
+      this.prisma.libBookCopy.count({
+        where: { institute_id, status: 'available' },
+      }),
+      this.prisma.libMember.count({ where: { institute_id } }),
+      this.prisma.libMember.count({
+        where: { institute_id, status: 'active' },
+      }),
+      this.prisma.libIssueRecord.groupBy({
+        by: ['status'],
+        where: { institute_id },
+        _count: { _all: true },
+      }),
+      this.prisma.libIssueRecord.count({
+        where: { institute_id, issue_date: createdRange },
+      }),
+      this.prisma.libIssueRecord.count({
+        where: { institute_id, return_date: createdRange },
+      }),
       this.prisma.libFine.aggregate({
         _sum: { amount: true },
-        where: { status: { in: ['pending', 'partially_paid'] } },
+        where: { institute_id, status: { in: ['pending', 'partially_paid'] } },
       }),
       this.prisma.libFine.groupBy({
         by: ['status'],
-        where: { calculated_at: createdRange },
+        where: { institute_id, calculated_at: createdRange },
         _count: { _all: true },
         _sum: { amount: true },
       }),
-      this.prisma.libReservation.groupBy({ by: ['status'], _count: { _all: true } }),
+      this.prisma.libReservation.groupBy({
+        by: ['status'],
+        where: { institute_id },
+        _count: { _all: true },
+      }),
     ]);
 
     const statusMap = Object.fromEntries(issuedByStatus.map((r) => [r.status, r._count._all]));

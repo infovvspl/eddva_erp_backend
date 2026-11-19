@@ -1,9 +1,12 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
+import { requireInstituteId } from '../../common/utils/require-institute.util';
 
 /**
- * Sports models have no institute_id field (not institute-scoped), same as
- * Front-Office/Inventory/Canteen/Library — all metrics are platform-wide.
+ * The sports summary in the shape the ERP web's all-modules dashboard reads (participants, tournaments, houses,
+ * fixtures, records and awards). Every figure is limited to ONE institute: the sports tables carry institute_id,
+ * and a missing institute is refused (requireInstituteId) instead of becoming a count across every institute.
+ * The sports module's own page uses SportsDashboardService (GET api/sports/dashboard/summary).
  */
 @Injectable()
 export class DashboardService {
@@ -17,7 +20,8 @@ export class DashboardService {
     };
   }
 
-  async getSummary(from?: string, to?: string) {
+  async getSummary(instituteId: string, from?: string, to?: string) {
+    const institute_id = requireInstituteId(instituteId);
     const [
       totalParticipants,
       totalHouses,
@@ -29,19 +33,31 @@ export class DashboardService {
       totalAwards,
       latestStandingsRaw,
     ] = await Promise.all([
-      this.prisma.sportsParticipant.count(),
-      this.prisma.sportsHouse.count(),
-      this.prisma.sportsTournament.groupBy({ by: ['status'], _count: { _all: true } }),
-      this.prisma.sportsTournament.count({ where: { start_date: this.dateRange(from, to) } }),
-      this.prisma.sportsFixture.groupBy({ by: ['status'], _count: { _all: true } }),
-      this.prisma.sportsRecord.count(),
+      this.prisma.sportsParticipant.count({ where: { institute_id } }),
+      this.prisma.sportsHouse.count({ where: { institute_id } }),
+      this.prisma.sportsTournament.groupBy({
+        by: ['status'],
+        where: { institute_id },
+        _count: { _all: true },
+      }),
+      this.prisma.sportsTournament.count({
+        where: { institute_id, start_date: this.dateRange(from, to) },
+      }),
+      this.prisma.sportsFixture.groupBy({
+        by: ['status'],
+        where: { institute_id },
+        _count: { _all: true },
+      }),
+      this.prisma.sportsRecord.count({ where: { institute_id } }),
       this.prisma.sportsRecord.findMany({
+        where: { institute_id },
         take: 5,
         orderBy: { achieved_date: 'desc' },
         select: { record_id: true, description: true, value: true, achieved_date: true },
       }),
-      this.prisma.sportsAward.count(),
+      this.prisma.sportsAward.count({ where: { institute_id } }),
       this.prisma.sportsHouseStanding.findMany({
+        where: { institute_id },
         orderBy: [{ academic_year: 'desc' }, { rank: 'asc' }],
         include: { house: { select: { name: true, color_code: true } } },
       }),
