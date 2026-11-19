@@ -26,6 +26,17 @@ export class TrackingController {
     return this.trackingService.registerDevice(user.institute_id, vehicleId, dto, user.eddva_user_id);
   }
 
+  @Post('gps-devices/:deviceId/ingest-key')
+  @RequirePermission({ resource: 'vehicles', action: 'manage' })
+  @ApiOperation({
+    summary: 'Issue or rotate the ingest key of a GPS device',
+    description: 'Returns the key ONCE. The device must send it as "X-Device-Key". Rotating stops the old key at once. Only devices of your institute.',
+  })
+  @ApiParam({ name: 'deviceId', example: 1 })
+  issueIngestKey(@TransportUser() user: TransportPlatformUser, @Param('deviceId', ParseIntPipe) deviceId: number) {
+    return this.trackingService.issueDeviceSecret(user.institute_id, deviceId, user.eddva_user_id);
+  }
+
   @Get('vehicles/:vehicleId/gps-devices')
   @RequirePermission({ resource: 'vehicles', action: 'view' })
   @ApiOperation({ summary: 'List GPS devices registered on a vehicle' })
