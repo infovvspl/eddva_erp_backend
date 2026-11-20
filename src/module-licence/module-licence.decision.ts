@@ -73,7 +73,10 @@ export async function decideLicence(input: LicenceInput): Promise<LicenceVerdict
       return { allow: false, reason: 'unavailable', module: primary };
     }
     if (synced) {
-      const held = route.rule.modules.find((m) => synced!.has(m));
+      // a platform token may use ANY module of the route (api/admission also serves erp.sales); an old-style login only ever used the
+      // route's main module, so switching that module off must close the route for it
+      const candidates = input.platformMods ? route.rule.modules : [primary];
+      const held = candidates.find((m) => synced!.has(m));
       return held ? { allow: true, via: 'synced', module: held } : { allow: false, reason: 'not-licensed', module: primary };
     }
   }

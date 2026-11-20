@@ -183,4 +183,8 @@ describe('decideLicence: the platform SYNCED module list decides (owner, 20 Nov 
   it('exempt routes stay exempt', async () => {
     expect(await decideLicence({ ...base, path: '/api/auth/me', syncedModules: synced([]) })).toEqual({ allow: true, via: 'exempt' });
   });
+  it('api/admission: an old-style login needs erp.admission itself (erp.sales on is not enough); a platform token may use either', async () => {
+    expect((await decideLicence({ ...base, path: '/api/admission/applicants', syncedModules: synced(['erp.sales']) })).allow).toBe(false);
+    expect((await decideLicence({ path: '/api/admission/applicants', platformMods: [], identityPresent: false, instituteId: 'inst-1', enabledPaths: lmsNeverAsked, syncedModules: synced(['erp.sales']) })).allow).toBe(true);
+  });
 });
