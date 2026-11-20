@@ -147,3 +147,40 @@ describe('decideLicence: routes and users that are not checked', () => {
     expect(await run({ path: '/api/brand-new-module/things', platformMods: ['erp.hostel'] }).promise).toEqual({ allow: false, reason: 'unmapped-route' });
   });
 });
+
+describe('decideLicence: the platform SYNCED module list decides (owner, 20 Nov 2026)', () => {
+  const lmsNeverAsked = async () => {
+    throw new Error('the LMS must not be asked for a synced institute');
+  };
+  const synced = (mods: string[] | null) => async () => (mods === null ? null : new Set(mods));
+  const base = { identityPresent: true, instituteId: 'inst-1', enabledPaths: lmsNeverAsked };
+
+  it('old-style login: allowed when the module is in the synced list, refused when not, without asking the LMS', async () => {
+    expect(await decideLicence({ ...base, path: '/api/hostel/rooms', syncedModules: synced(['erp.hostel']) })).toEqual({ allow: true, via: 'synced', module: 'erp.hostel' });
+    expect(await decideLicence({ ...base, path: '/api/hostel/rooms', syncedModules: synced(['erp.library']) })).toEqual({ allow: false, reason: 'not-licensed', module: 'erp.hostel' });
+  });
+
+  it('platform token: the synced list wins over the token (a switch applies to tokens already handed out)', async () => {
+    const v = await decideLicence({ path: '/api/hostel/rooms', platformMods: ['erp.hostel'], identityPresent: false, instituteId: 'inst-1', enabledPaths: lmsNeverAsked, syncedModules: synced([]) });
+    expect(v).toEqual({ allow: false, reason: 'not-licensed', module: 'erp.hostel' });
+  });
+
+  it('erp.hr and erp.fees are gated too for a synced institute (E6)', async () => {
+    expect((await decideLicence({ ...base, path: '/api/staff/dashboard', syncedModules: synced([]) })).allow).toBe(false);
+    expect((await decideLicence({ ...base, path: '/api/student-fees/classes', syncedModules: synced(['erp.fees']) })).allow).toBe(true);
+  });
+
+  it('an institute that was never synced keeps the old rules (null)', async () => {
+    const v = await decideLicence({ path: '/api/hostel/rooms', identityPresent: true, instituteId: 'inst-1', enabledPaths: async () => ({ paths: new Set(['/hostel']), source: 'fresh' }) as never, syncedModules: synced(null) });
+    expect(v).toEqual({ allow: true, via: 'legacy', module: 'erp.hostel' });
+  });
+
+  it('the synced list cannot be read (ERP database down): refused as unavailable, never allowed by guessing', async () => {
+    const v = await decideLicence({ ...base, path: '/api/hostel/rooms', syncedModules: async () => { throw new Error('db down'); } });
+    expect(v).toEqual({ allow: false, reason: 'unavailable', module: 'erp.hostel' });
+  });
+
+  it('exempt routes stay exempt', async () => {
+    expect(await decideLicence({ ...base, path: '/api/auth/me', syncedModules: synced([]) })).toEqual({ allow: true, via: 'exempt' });
+  });
+});

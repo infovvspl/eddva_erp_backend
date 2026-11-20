@@ -14,7 +14,7 @@ export type LicenceVerdict =
        * no-identity      nobody is signed in (login, SSO, public routes): there is no institute to check
        * no-institute     a signed-in user with no institute (the services refuse those themselves)
        */
-      via: 'exempt' | 'platform' | 'legacy' | 'legacy-unlisted' | 'no-identity' | 'no-institute';
+      via: 'exempt' | 'synced' | 'platform' | 'legacy' | 'legacy-unlisted' | 'no-identity' | 'no-institute';
       module?: string;
       /** Set when the LMS could not be reached and a list up to 24 hours old was used. */
       staleListAgeMs?: number;
@@ -41,6 +41,11 @@ export interface LicenceInput {
   instituteId?: string | null;
   /** The institute's enabled modules from the LMS; only called when needed. */
   enabledPaths: (instituteId: string) => Promise<CatalogueResult>;
+  /**
+   * The platform's synced module list for the institute (the platform is the master): a Set, or null when the institute was never
+   * synced (then the old rules below apply). Optional so callers without it keep today's behaviour.
+   */
+  syncedModules?: (instituteId: string) => Promise<ReadonlySet<string> | null>;
 }
 
 /**
@@ -58,6 +63,20 @@ export async function decideLicence(input: LicenceInput): Promise<LicenceVerdict
 
   const primary = route.rule.modules[0];
 
+  // 0. The platform is the single master: an institute it has synced is decided by that copy, for platform AND old-style logins,
+  //    on every request (also erp.hr / erp.fees). Reading it can only fail if the ERP's own database fails: refuse, never guess.
+  if (input.syncedModules && input.instituteId && (input.platformMods || input.identityPresent)) {
+    let synced: ReadonlySet<string> | null;
+    try {
+      synced = await input.syncedModules(input.instituteId);
+    } catch {
+      return { allow: false, reason: 'unavailable', module: primary };
+    }
+    if (synced) {
+      const held = route.rule.modules.find((m) => synced!.has(m));
+      return held ? { allow: true, via: 'synced', module: held } : { allow: false, reason: 'not-licensed', module: primary };
+    }
+  }
   if (input.platformMods) {
     const held = route.rule.modules.find((m) => input.platformMods!.includes(m));
     return held ? { allow: true, via: 'platform', module: held } : { allow: false, reason: 'not-licensed', module: primary };

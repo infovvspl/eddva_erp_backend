@@ -7,6 +7,7 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  Optional,
   ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
@@ -17,6 +18,7 @@ import { PLATFORM_AUTH_CONFIG } from './platform-auth.config';
 import type { PlatformAuthConfig } from './platform-auth.config';
 import { PLATFORM_ACCESS_PROPERTY, PLATFORM_USER_PROPERTY, PlatformAccess, PlatformUser } from './platform-access';
 import { PlatformKeysUnavailableError, PlatformTokenError, PlatformTokenVerifier } from './platform-token.verifier';
+import { SyncedModulesService } from './synced-modules.service';
 import { PlatformTenantResolver, PlatformTenantUnavailableError, ResolvedBranch } from './platform-tenant.resolver';
 import { BranchSource, PLATFORM_PERMISSION_METADATA, PlatformPermissionRequirement } from './require-platform-permission';
 
@@ -58,6 +60,7 @@ export class PlatformTokenGuard implements CanActivate {
     private readonly tenants: PlatformTenantResolver,
     private readonly branchGate: BranchWriteGate,
     private readonly reflector: Reflector,
+    @Optional() private readonly synced?: SyncedModulesService,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -78,12 +81,18 @@ export class PlatformTokenGuard implements CanActivate {
       throw new ForbiddenException({ message: 'This route is not open to platform tokens.', error: 'PERMISSION_DENIED' });
     }
 
+    // The platform is the single master for modules: the token's erp.* modules are only a snapshot from when it was minted. When
+    // the ERP has a synced copy for this institute, that copy decides the erp.* modules (on every request), so a switch applies to
+    // tokens already handed out, within seconds, both ways. Other modules (lms.*) stay as the token says.
+    const synced = this.synced ? await this.synced.forInstitute(tenant.instituteId) : null;
+    const effective = synced ? { ...claims, mods: [...claims.mods.filter((m) => !m.startsWith('erp.')), ...synced] } : claims;
+
     const platformBranchId = this.branchNamedBy(request, requirement.branchFrom);
     const requiredScope = requirement.scope ?? 'own';
     const decision =
       platformBranchId === null && requirement.anyBranch
-        ? authorizeAnyBranch(claims, { key: requirement.key, requiredScope })
-        : authorize(claims, { key: requirement.key, requiredScope, branchId: platformBranchId });
+        ? authorizeAnyBranch(effective, { key: requirement.key, requiredScope })
+        : authorize(effective, { key: requirement.key, requiredScope, branchId: platformBranchId });
     if (!decision.allowed) {
       throw new ForbiddenException({
         message: decision.code === 'MODULE_NOT_LICENSED' ? 'This institute does not have the module for this action.' : 'You do not have permission for this action.',
@@ -104,7 +113,7 @@ export class PlatformTokenGuard implements CanActivate {
       tenantId: tenant.id,
       platformTenantId: claims.tid,
       edition: claims.edition,
-      mods: claims.mods,
+      mods: effective.mods,
       grants: claims.grants,
       key: requirement.key,
       effectiveScope: decision.effectiveScope,

@@ -8,8 +8,10 @@ import {
   NestInterceptor,
   OnModuleDestroy,
   OnModuleInit,
+  Optional,
   ServiceUnavailableException,
 } from '@nestjs/common';
+import { SyncedModulesService } from '../platform-auth/synced-modules.service';
 import { Observable } from 'rxjs';
 import { identityOf } from '../tenancy/request-institute';
 import { PLATFORM_ACCESS_PROPERTY } from '../platform-auth/platform-access';
@@ -64,6 +66,7 @@ export class ModuleLicenceInterceptor implements NestInterceptor, OnModuleInit, 
   constructor(
     @Inject(MODULE_LICENCE_CONFIG) private readonly config: ModuleLicenceConfig,
     private readonly catalogue: LmsModuleCatalogue,
+    @Optional() private readonly synced?: SyncedModulesService,
   ) {}
 
   onModuleInit(): void {
@@ -92,6 +95,7 @@ export class ModuleLicenceInterceptor implements NestInterceptor, OnModuleInit, 
       identityPresent: identity !== null,
       instituteId: platform?.instituteId ?? identity?.instituteId ?? null,
       enabledPaths: (instituteId) => this.catalogue.enabledPaths(instituteId),
+      syncedModules: this.synced ? (instituteId) => this.synced!.forInstitute(instituteId) : undefined,
     });
 
     const who = platform?.instituteId ?? identity?.instituteId ?? (platform ? 'platform' : 'anonymous');

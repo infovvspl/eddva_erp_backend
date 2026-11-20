@@ -80,6 +80,7 @@ export class PlatformTenantsService {
           edition: dto.edition,
           status: dto.status,
           source: 'PLATFORM',
+          ...(dto.modules !== undefined ? { enabled_modules: sortedModules(dto.modules), modules_synced_at: new Date() } : {}),
         },
       });
       created = true;
@@ -94,6 +95,15 @@ export class PlatformTenantsService {
       if (existing.name !== dto.name) data.name = dto.name;
       if (existing.edition !== dto.edition) data.edition = dto.edition;
       if (existing.status !== dto.status) data.status = dto.status;
+      // the synced module copy: only these two new columns, and only when the platform's list differs (A4-0a exception: mirrored
+      // fields of a linked tenant, never a delete)
+      if (dto.modules !== undefined) {
+        const next = sortedModules(dto.modules);
+        if (!existing.modules_synced_at || JSON.stringify(existing.enabled_modules) !== JSON.stringify(next)) {
+          data.enabled_modules = next;
+          data.modules_synced_at = new Date();
+        }
+      }
       if (Object.keys(data).length > 0) {
         tenant = await tx.erpTenant.update({ where: { id: existing.id }, data });
         changed = true;
@@ -172,4 +182,9 @@ export class PlatformTenantsService {
     const row = await tx.erpBranch.update({ where: { id: existing.id }, data });
     return { id: row.id, platformBranchId: row.platform_branch_id, code: row.code, status: row.status, created: false, changed: true };
   }
+}
+
+/** One stable form for the synced list (sorted, no duplicates), so "unchanged" compares equal. */
+function sortedModules(modules: string[]): string[] {
+  return [...new Set(modules)].sort();
 }

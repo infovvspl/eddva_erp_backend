@@ -28,4 +28,6 @@ export class PlatformTenantDto {
   @IsIn(['SCHOOL', 'COACHING']) edition: 'SCHOOL' | 'COACHING';
   @IsIn(['ACTIVE', 'TRIAL', 'SUSPENDED']) status: 'ACTIVE' | 'TRIAL' | 'SUSPENDED';
   @IsOptional() @IsArray() @ArrayMaxSize(200) @ValidateNested({ each: true }) @Type(() => PlatformBranchDto) branches?: PlatformBranchDto[];
+  /** The tenant's ENABLED erp.* modules (the platform is the master). Absent: the copy the ERP has is kept. */
+  @IsOptional() @IsArray() @ArrayMaxSize(64) @IsString({ each: true }) @Matches(/^erp\.[a-z][a-z0-9_]*$/, { each: true }) modules?: string[];
 }

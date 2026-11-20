@@ -6367,6 +6367,9 @@ model ErpTenant {
   source             ErpTenantSource
   created_at         DateTime         @default(now())
   updated_at         DateTime         @updatedAt
+  /// The platform's ENABLED erp.* modules for this tenant (synced copy, the platform is the master). NULL = never synced.
+  enabled_modules    Json?
+  modules_synced_at  DateTime?
 
   branches ErpBranch[]
 

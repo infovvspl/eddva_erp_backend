@@ -1,4 +1,5 @@
-import { JWTPayload, JWTVerifyGetKey, createRemoteJWKSet, decodeProtectedHeader, errors, jwtVerify } from 'jose';
+import { JWTPayload, JWTVerifyGetKey, decodeProtectedHeader, errors, jwtVerify } from 'jose';
+import { resilientKeySet } from './resilient-key-set';
 import { Grant } from './authorize';
 
 /** The token is not acceptable (bad signature, expired, wrong audience, unknown version, ...). Always a 401. */
@@ -85,7 +86,8 @@ export class PlatformTokenVerifier {
   static fromConfig(config: { jwksUrl: string; issuer: string }): PlatformTokenVerifier {
     return new PlatformTokenVerifier(
       config.issuer,
-      createRemoteJWKSet(new URL(config.jwksUrl), { cacheMaxAge: JWKS_CACHE_MS, cooldownDuration: JWKS_COOLDOWN_MS, timeoutDuration: JWKS_TIMEOUT_MS }),
+      // E4 (owner, 20 Nov 2026): like createRemoteJWKSet, but the last good key set is kept for up to 24 h when a refresh fails
+      resilientKeySet(new URL(config.jwksUrl), { cacheMs: JWKS_CACHE_MS, cooldownMs: JWKS_COOLDOWN_MS, timeoutMs: JWKS_TIMEOUT_MS }),
     );
   }
 

@@ -1,3 +1,4 @@
+import { SyncedModulesService } from './synced-modules.service';
 import { Global, Logger, Module } from '@nestjs/common';
 import { PlatformSampleController } from './sample.controller';
 import { SUPER_ADMIN_CONFIG, loadSuperAdminConfig } from './super-admin/super-admin.config';
@@ -23,6 +24,7 @@ import { PlatformTokenVerifier } from './platform-token.verifier';
 @Module({
   controllers: [PlatformSampleController, SuperAdminController],
   providers: [
+    SyncedModulesService,
     {
       provide: PLATFORM_AUTH_CONFIG,
       useFactory: (): PlatformAuthConfig => {
@@ -58,6 +60,6 @@ import { PlatformTokenVerifier } from './platform-token.verifier';
     BranchWriteGate,
     PlatformTokenGuard,
   ],
-  exports: [PLATFORM_AUTH_CONFIG, PLATFORM_TOKEN_VERIFIER, PlatformTenantResolver, BranchWriteGate, PlatformTokenGuard],
+  exports: [PLATFORM_AUTH_CONFIG, PLATFORM_TOKEN_VERIFIER, PlatformTenantResolver, BranchWriteGate, PlatformTokenGuard, SyncedModulesService],
 })
 export class PlatformAuthModule {}
