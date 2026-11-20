@@ -68,6 +68,7 @@ export class FakePrisma {
     },
     create: async ({ data }: { data: Record<string, unknown> }) => this.branches.create(data),
     update: async ({ where, data }: { where: { id: string }; data: Record<string, unknown> }) => this.branches.update(where.id, data),
+    count: async ({ where }: { where: Record<string, unknown> }) => this.branches.rows.filter((r) => Object.entries(where).every(([k, v]) => r[k] === v)).length,
   };
 
   async $transaction<T>(fn: (tx: FakePrisma) => Promise<T>): Promise<T> {

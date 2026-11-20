@@ -21,6 +21,19 @@ export interface UpsertTenantResult {
   branches: UpsertBranchResult[];
 }
 
+/** What the ERP holds for one platform tenant (read-only; the platform's "In the ERP" panel). */
+export interface TenantSyncView {
+  instituteId: string;
+  slug: string | null;
+  name: string;
+  edition: string;
+  status: string;
+  /** The ERP's synced copy of the platform's enabled erp.* modules (sorted). Null = never synced (every module allowed: old behaviour). */
+  enabledModules: string[] | null;
+  modulesSyncedAt: string | null;
+  branches: { total: number; active: number };
+}
+
 const isUnique = (e: unknown): boolean => e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002';
 
 /**
@@ -52,6 +65,27 @@ export class PlatformTenantsService {
     }
     this.registry.invalidate(dto.instituteId);
     return result;
+  }
+
+  /** Read-only: what the ERP holds for this platform tenant, or null when the ERP does not have it. Changes nothing. */
+  async syncView(platformTenantId: string): Promise<TenantSyncView | null> {
+    const t = await this.prisma.erpTenant.findUnique({ where: { platform_tenant_id: platformTenantId } });
+    if (!t) return null;
+    const [total, active] = await Promise.all([
+      this.prisma.erpBranch.count({ where: { tenant_id: t.id } }),
+      this.prisma.erpBranch.count({ where: { tenant_id: t.id, status: 'ACTIVE' } }),
+    ]);
+    const mods = Array.isArray(t.enabled_modules) ? (t.enabled_modules as unknown[]).filter((m): m is string => typeof m === 'string').sort() : null;
+    return {
+      instituteId: t.institute_id,
+      slug: t.slug,
+      name: t.name,
+      edition: t.edition,
+      status: t.status,
+      enabledModules: mods,
+      modulesSyncedAt: t.modules_synced_at ? t.modules_synced_at.toISOString() : null,
+      branches: { total, active },
+    };
   }
 
   private async apply(tx: Prisma.TransactionClient, dto: PlatformTenantDto): Promise<UpsertTenantResult> {

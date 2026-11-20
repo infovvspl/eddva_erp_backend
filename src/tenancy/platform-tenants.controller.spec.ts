@@ -120,3 +120,56 @@ describe('POST /internal/platform/tenants', () => {
     expect(JSON.stringify(res.body)).not.toMatch(/instituteId|platformTenantId/);
   });
 });
+
+describe('GET /internal/platform/tenants/:platformTenantId (read-only, for the platform "In the ERP" panel)', () => {
+  let current: INestApplication | undefined;
+  afterEach(async () => {
+    await current?.close();
+    current = undefined;
+  });
+  const open = async (config: Partial<TenancyConfig> = {}) => {
+    const a = await app(config);
+    current = a.app;
+    return a;
+  };
+  const get = (a: INestApplication, headers: Record<string, string>, id = T1) => request(a.getHttpServer()).get(`/internal/platform/tenants/${id}`).set(headers);
+
+  it('is a 404 while ERP_PLATFORM_SYNC is off, and a 401 without the right key', async () => {
+    expect((await get((await open({ platformSync: false })).app, { 'x-service-key': KEY })).status).toBe(404);
+    await current!.close();
+    current = undefined;
+    const { app: a } = await open();
+    expect((await get(a, {})).status).toBe(401);
+    expect((await get(a, { 'x-service-key': 'nope' })).status).toBe(401);
+  });
+
+  it('is a 404 for a tenant the ERP does not have, and a 400 for an id that is not a uuid', async () => {
+    const { app: a } = await open();
+    expect((await get(a, { 'x-service-key': KEY })).status).toBe(404);
+    expect((await get(a, { 'x-service-key': KEY }, 'edunet')).status).toBe(400);
+  });
+
+  it('answers the synced modules (sorted), when they were synced and the branch counts, and changes nothing', async () => {
+    const { app: a, db } = await open();
+    await request(a.getHttpServer()).post('/internal/platform/tenants').set({ 'x-service-key': KEY }).send(good);
+    const t = db.tenants.rows[0];
+    t.enabled_modules = ['erp.sales', 'erp.admission'];
+    t.modules_synced_at = new Date('2026-11-20T07:40:08.000Z');
+    db.branches.create({ tenant_id: t.id, name: 'Old', code: 'OLD', status: 'CLOSED' });
+    const before = JSON.stringify([db.tenants.rows, db.branches.rows]);
+    const res = await get(a, { 'x-service-key': KEY });
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({
+      instituteId: 'edunet', slug: 'edunet', name: 'EduNet', edition: 'COACHING', status: 'TRIAL',
+      enabledModules: ['erp.admission', 'erp.sales'], modulesSyncedAt: '2026-11-20T07:40:08.000Z', branches: { total: 2, active: 1 },
+    });
+    expect(JSON.stringify([db.tenants.rows, db.branches.rows])).toBe(before);
+  });
+
+  it('says null for a tenant whose modules were never synced', async () => {
+    const { app: a } = await open();
+    await request(a.getHttpServer()).post('/internal/platform/tenants').set({ 'x-service-key': KEY }).send(good);
+    const res = await get(a, { 'x-service-key': KEY });
+    expect(res.body).toMatchObject({ enabledModules: null, modulesSyncedAt: null, branches: { total: 1, active: 1 } });
+  });
+});

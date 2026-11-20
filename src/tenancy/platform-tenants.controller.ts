@@ -1,7 +1,7 @@
-import { Body, Controller, HttpCode, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, NotFoundException, Param, ParseUUIDPipe, Post, UseGuards } from '@nestjs/common';
 import { PlatformServiceKeyGuard } from './platform-service-key.guard';
 import { PlatformTenantDto } from './platform-tenants.dto';
-import { PlatformTenantsService, UpsertTenantResult } from './platform-tenants.service';
+import { PlatformTenantsService, TenantSyncView, UpsertTenantResult } from './platform-tenants.service';
 
 /**
  * Registers (or updates) a tenant and its branches in the ERP. Called with the service key by the platform provisioning
@@ -17,5 +17,16 @@ export class PlatformTenantsController {
   @HttpCode(200)
   upsert(@Body() dto: PlatformTenantDto): Promise<UpsertTenantResult> {
     return this.tenants.upsert(dto);
+  }
+
+  /**
+   * Read-only: what the ERP holds for a platform tenant (its synced module copy, when it was synced, its branches), for the
+   * platform's "In the ERP" panel. 404 when the ERP does not have the tenant. Same key and same switch as the POST.
+   */
+  @Get(':platformTenantId')
+  async get(@Param('platformTenantId', new ParseUUIDPipe()) platformTenantId: string): Promise<TenantSyncView> {
+    const view = await this.tenants.syncView(platformTenantId);
+    if (!view) throw new NotFoundException('This tenant is not in the ERP');
+    return view;
   }
 }
