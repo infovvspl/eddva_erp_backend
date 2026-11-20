@@ -65,6 +65,7 @@ A test compares this list with the real route table, so a new exempt route needs
 - `POST /api/auth/login` (AuthController)
 - `GET /api/auth/me` (AuthController)
 - `GET /api/dashboard/summary` (DashboardController)
+- `GET /api/erp-modules/enabled` (ErpModulesController)
 - `GET /api/platform/admin/tenants` (SuperAdminController)
 - `GET /api/platform/admin/whoami` (SuperAdminController)
 - `GET /api/platform/sample/departments` (PlatformSampleController)

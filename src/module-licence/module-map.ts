@@ -47,6 +47,7 @@ export const EXEMPT_PREFIXES: readonly string[] = [
   'api/platform', // the platform-token sample endpoint (its permission key carries its own module check)
   'audit-logs', // core audit trail
   'erp-modules', // the navigation list itself
+  'api/erp-modules', // the same list, as the ERP web calls it (E7)
   'internal', // service-key endpoints, no end user
   '', // GET / (health greeting)
 ];
