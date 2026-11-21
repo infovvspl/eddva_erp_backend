@@ -99,7 +99,7 @@ describe('GatePassesService', () => {
           Promise.resolve({ ...pass(), ...data, status: 'pending' }),
       );
       const result = await service.create(actor, dto);
-      expect(numbering.next).toHaveBeenCalledWith('GATE_PASS', db);
+      expect(numbering.next).toHaveBeenCalledWith('inst-1', 'GATE_PASS', db); // the caller's institute: numbers are per institute
       expect(result.status).toBe('pending');
       expect(audit.log).toHaveBeenCalledWith(
         actor,

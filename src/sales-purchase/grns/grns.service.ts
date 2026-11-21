@@ -99,6 +99,7 @@ export class GrnsService {
     const grn = await this.prisma.$transaction(async (tx) => {
       const grn_number = await this.numbering.generateNextNumber(
         DocumentType.SP_GRN,
+        instituteId,
         receivedDate,
         tx,
       );

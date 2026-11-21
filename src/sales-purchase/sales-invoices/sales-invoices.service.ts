@@ -248,6 +248,7 @@ export class SalesInvoicesService {
 
       const invoice_number = await this.numbering.generateNextNumber(
         DocumentType.SP_SALES_INVOICE,
+        instituteId,
         invoiceDate,
         tx,
       );

@@ -53,7 +53,7 @@ export class StaffMembersService {
       if (clash) throw new ConflictException(`A staff member with email "${dto.email}" already exists`);
     }
 
-    const staff_code = await this.numbering.next('STAFF');
+    const staff_code = await this.numbering.next(institute_id, 'STAFF');
 
     const member = await this.prisma.staffMember.create({
       data: {

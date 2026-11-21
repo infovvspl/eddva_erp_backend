@@ -106,6 +106,7 @@ export class CanteenOrdersService {
       // isn't the thing preventing the collision.
       const orderNumber = await this.numberingService.generateNextNumber(
         DocumentType.CANTEEN_ORDER,
+        instituteId,
         new Date(),
         tx,
       );

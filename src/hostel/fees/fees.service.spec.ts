@@ -400,7 +400,7 @@ describe('PaymentsService', () => {
   it('numbers the receipt inside the same transaction and audits both payment and invoice status', async () => {
     lookup.lockInvoice.mockResolvedValue(invoice());
     await pay(100);
-    expect(numbering.next).toHaveBeenCalledWith('RECEIPT', db);
+    expect(numbering.next).toHaveBeenCalledWith('inst-1', 'RECEIPT', db); // the caller's institute: numbers are per institute
     expect(audit.log).toHaveBeenCalledWith(
       actor,
       expect.objectContaining({

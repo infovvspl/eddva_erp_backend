@@ -61,6 +61,7 @@ export class ItemsService {
     const item_code = await this.numbering.generateNextCode(
       DocumentType.SP_ITEM,
       'IT/',
+      instituteId,
     );
     const item = await this.prisma.spItem.create({
       data: {

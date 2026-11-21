@@ -311,6 +311,7 @@ export class DonationsService {
       }
     }
     const receiptNumber = await this.numbering.next(
+      actor.institute_id,
       'DONATION_RECEIPT',
       tx,
       receivedAt,

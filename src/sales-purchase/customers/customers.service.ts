@@ -53,6 +53,7 @@ export class CustomersService {
     const customer_code = await this.numbering.generateNextCode(
       DocumentType.SP_CUSTOMER,
       'CN/',
+      instituteId,
     );
     const customer = await this.prisma.spCustomer.create({
       data: {

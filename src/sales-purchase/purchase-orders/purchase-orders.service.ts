@@ -146,6 +146,7 @@ export class PurchaseOrdersService {
     const po = await this.prisma.$transaction(async (tx) => {
       const po_number = await this.numbering.generateNextNumber(
         DocumentType.SP_PURCHASE_ORDER,
+        instituteId,
         poDate,
         tx,
       );
