@@ -94,3 +94,20 @@ export async function clearDocumentFormat(
     throw new Error(`Unknown document kind "${args.documentType}"`);
   await client.$queryRaw`DELETE FROM institute_document_formats WHERE institute_id = ${args.instituteId} AND series = ${args.documentType} RETURNING series`;
 }
+
+/**
+ * B10: the formats a NEW institute gets from its platform code: every yearly series with the code as prefix. A GST
+ * sales invoice number must stay within 16 characters, so it gets fewer digits (at least 3); a code too long for that
+ * leaves the invoice series on the standard prefix.
+ */
+export function prefixFormatsFor(code: string): { series: SeriesKey; prefix: string; width: number }[] {
+  const out: { series: SeriesKey; prefix: string; width: number }[] = [];
+  for (const [key, def] of Object.entries(SERIES) as [SeriesKey, (typeof SERIES)[SeriesKey]][]) {
+    if (!def.yearly) continue;
+    const width = def.gstInvoice ? Math.min(5, 16 - code.length - 1 - FY_LENGTH - 1) : 5;
+    if (width < 3) continue;
+    validateFormat(key, code, width);
+    out.push({ series: key, prefix: code, width });
+  }
+  return out;
+}

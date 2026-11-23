@@ -67,7 +67,7 @@ suite('tenancy against a real PostgreSQL', () => {
     await prisma.$disconnect();
   });
   beforeEach(async () => {
-    await prisma.$executeRawUnsafe('TRUNCATE erp_branches, erp_tenants, front_office_departments, admission_programs, roles RESTART IDENTITY CASCADE');
+    await prisma.$executeRawUnsafe('TRUNCATE erp_branches, erp_tenants, front_office_departments, admission_programs, roles, institute_document_formats RESTART IDENTITY CASCADE');
   });
 
   const seedData = async () => {
@@ -262,6 +262,20 @@ suite('tenancy against a real PostgreSQL', () => {
       expect(await prisma.erpTenant.count()).toBe(1);
       expect(await prisma.erpBranch.count()).toBe(1);
       expect((await register(a)).status).toBe(200); // and a later call is simply idempotent
+    });
+
+    it('B10: a new institute with a code gets its document prefixes in the real table; GSTIN stored; a repeat adds none', async () => {
+      const a = await boot(sync);
+      const first = await register(a, { instituteId: 'tc2', slug: 'test-coaching-two', code: 'TC2', gstin: '21ABCDE1234F1Z5' });
+      expect(first.status).toBe(200);
+      expect(first.body.documentPrefixes).toContain('SP_SALES_INVOICE');
+      const rows = await prisma.$queryRaw<{ series: string; prefix: string; width: number }[]>`SELECT series, prefix, width FROM institute_document_formats WHERE institute_id = 'tc2' ORDER BY series`;
+      expect(rows.find((r) => r.series === 'SP_SALES_INVOICE')).toMatchObject({ prefix: 'TC2', width: 4 });
+      expect(await prisma.erpTenant.findFirstOrThrow()).toMatchObject({ code: 'TC2', gstin: '21ABCDE1234F1Z5' });
+      const again = await register(a, { instituteId: 'tc2', slug: 'test-coaching-two', code: 'TC2', gstin: '21ABCDE1234F1Z5' });
+      expect(again.body).toMatchObject({ created: false, changed: false });
+      const after = await prisma.$queryRaw<{ n: bigint }[]>`SELECT count(*)::bigint AS n FROM institute_document_formats`;
+      expect(Number(after[0].n)).toBe(rows.length);
     });
 
     it('links a backfilled school instead of creating a second tenant', async () => {

@@ -71,14 +71,28 @@ export class FakePrisma {
     count: async ({ where }: { where: Record<string, unknown> }) => this.branches.rows.filter((r) => Object.entries(where).every(([k, v]) => r[k] === v)).length,
   };
 
+  /** B10: institute_document_formats, as the one raw INSERT ... ON CONFLICT DO NOTHING the upsert makes needs it. */
+  formats = new Map<string, { prefix: string; width: number }>();
+  async $queryRaw<T>(strings: TemplateStringsArray, ...values: unknown[]): Promise<T> {
+    const sql = strings.join('?');
+    if (!/INSERT INTO institute_document_formats/.test(sql)) throw new Error(`FakePrisma: unsupported raw query: ${sql}`);
+    const [instituteId, series, prefix, width] = values as [string, string, string, number];
+    const key = `${instituteId}|${series}`;
+    if (this.formats.has(key)) return [] as unknown as T;
+    this.formats.set(key, { prefix, width });
+    return [{ series }] as unknown as T;
+  }
+
   async $transaction<T>(fn: (tx: FakePrisma) => Promise<T>): Promise<T> {
     const t = this.tenants.rows.map((r) => ({ ...r }));
     const b = this.branches.rows.map((r) => ({ ...r }));
+    const f = new Map(this.formats);
     try {
       return await fn(this);
     } catch (e) {
       this.tenants.rows = t;
       this.branches.rows = b;
+      this.formats = f;
       throw e;
     }
   }

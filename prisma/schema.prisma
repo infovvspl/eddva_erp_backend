@@ -6400,6 +6400,9 @@ model ErpTenant {
   /// The platform's ENABLED erp.* modules for this tenant (synced copy, the platform is the master). NULL = never synced.
   enabled_modules    Json?
   modules_synced_at  DateTime?
+  /// B10: the platform's institute code (2-6 capitals/digits; never changes once set) and GSTIN. NULL = not sent.
+  code               String?
+  gstin              String?
 
   branches ErpBranch[]
 

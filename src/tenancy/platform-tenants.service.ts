@@ -1,6 +1,7 @@
 import { ConflictException, Injectable } from '@nestjs/common';
 import { ErpBranch, ErpTenant, Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { prefixFormatsFor } from '../numbering/document-formats';
 import { PlatformBranchDto, PlatformTenantDto } from './platform-tenants.dto';
 import { TenantRegistryService } from './tenant-registry.service';
 
@@ -16,6 +17,8 @@ export interface UpsertBranchResult {
 export interface UpsertTenantResult {
   tenant: { id: string; instituteId: string; platformTenantId: string | null; slug: string | null; status: string };
   created: boolean;
+  /** B10: the document series that got the institute code as prefix (only for a tenant created by this call). */
+  documentPrefixes?: string[];
   /** true when anything was created or changed; false when the call found everything as sent (idempotent). */
   changed: boolean;
   branches: UpsertBranchResult[];
@@ -115,6 +118,8 @@ export class PlatformTenantsService {
           status: dto.status,
           source: 'PLATFORM',
           ...(dto.modules !== undefined ? { enabled_modules: sortedModules(dto.modules), modules_synced_at: new Date() } : {}),
+          ...(dto.code ? { code: dto.code } : {}),
+          ...(dto.gstin ? { gstin: dto.gstin } : {}),
         },
       });
       created = true;
@@ -123,12 +128,18 @@ export class PlatformTenantsService {
       if (existing.slug && dto.slug && existing.slug !== dto.slug) {
         throw new ConflictException('A tenant slug never changes once set.');
       }
+      if (existing.code && dto.code && existing.code !== dto.code) {
+        throw new ConflictException('An institute code never changes once set.');
+      }
       const data: Prisma.ErpTenantUpdateInput = {};
       if (existing.platform_tenant_id !== dto.platformTenantId) data.platform_tenant_id = dto.platformTenantId; // link
       if (!existing.slug && dto.slug) data.slug = dto.slug;
       if (existing.name !== dto.name) data.name = dto.name;
       if (existing.edition !== dto.edition) data.edition = dto.edition;
       if (existing.status !== dto.status) data.status = dto.status;
+      // B10: mirrored fields of a linked tenant (new columns only)
+      if (!existing.code && dto.code) data.code = dto.code;
+      if (dto.gstin !== undefined && existing.gstin !== dto.gstin) data.gstin = dto.gstin;
       // the synced module copy: only these two new columns, and only when the platform's list differs (A4-0a exception: mirrored
       // fields of a linked tenant, never a delete)
       if (dto.modules !== undefined) {
@@ -143,6 +154,21 @@ export class PlatformTenantsService {
         changed = true;
       } else {
         tenant = existing;
+      }
+    }
+
+    // B10: a NEW institute's documents start with its code (TC2/2026-27/00001). Only for a tenant this call created:
+    // an existing institute's numbering is never changed here (data-safety rule); its admin sets a prefix in the ERP.
+    // ON CONFLICT DO NOTHING: a format that already exists is kept.
+    const documentPrefixes: string[] = [];
+    if (created && tenant.code) {
+      for (const f of prefixFormatsFor(tenant.code)) {
+        const rows = await tx.$queryRaw<{ series: string }[]>`
+          INSERT INTO institute_document_formats (institute_id, series, prefix, width, updated_at)
+          VALUES (${tenant.institute_id}, ${f.series}, ${f.prefix}, ${f.width}, now())
+          ON CONFLICT (institute_id, series) DO NOTHING
+          RETURNING series`;
+        if (rows.length) documentPrefixes.push(f.series);
       }
     }
 
@@ -163,6 +189,7 @@ export class PlatformTenantsService {
       },
       created,
       changed,
+      ...(documentPrefixes.length ? { documentPrefixes } : {}),
       branches,
     };
   }

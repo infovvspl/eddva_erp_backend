@@ -4,6 +4,9 @@ import { ArrayMaxSize, IsArray, IsIn, IsOptional, IsString, IsUUID, Matches, Max
 /** Same patterns as contracts/schemas (tenantSlug) and the platform's branch code. */
 export const TENANT_SLUG = /^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$/;
 export const BRANCH_CODE = /^[A-Z0-9_-]{2,16}$/;
+/** contracts common.schema.json instituteCode / gstin (B3). */
+export const INSTITUTE_CODE = /^[A-Z0-9]{2,6}$/;
+export const GSTIN = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
 
 export class PlatformBranchDto {
   /** The branch id in eddva-platform. */
@@ -30,4 +33,8 @@ export class PlatformTenantDto {
   @IsOptional() @IsArray() @ArrayMaxSize(200) @ValidateNested({ each: true }) @Type(() => PlatformBranchDto) branches?: PlatformBranchDto[];
   /** The tenant's ENABLED erp.* modules (the platform is the master). Absent: the copy the ERP has is kept. */
   @IsOptional() @IsArray() @ArrayMaxSize(64) @IsString({ each: true }) @Matches(/^erp\.[a-z][a-z0-9_]*$/, { each: true }) modules?: string[];
+  /** B10: the institute code (document prefix of a NEW institute). Never changes once set (409). */
+  @IsOptional() @Matches(INSTITUTE_CODE) code?: string;
+  /** B10: the institute's own GSTIN, printed on its invoices. */
+  @IsOptional() @Matches(GSTIN) gstin?: string;
 }

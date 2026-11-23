@@ -241,3 +241,52 @@ describe('PlatformTenantsService.upsert', () => {
     await expect(service.upsert(body())).rejects.toThrow(/retry/);
   });
 });
+
+describe('B10 institute code and GSTIN from the platform', () => {
+  it('a NEW institute gets its code and GSTIN, and its yearly documents start with the code', async () => {
+    const { service, db } = setup();
+    const r = await service.upsert(body({ instituteId: 'tc2', slug: 'test-coaching-two', code: 'TC2', gstin: '21ABCDE1234F1Z5' }));
+    expect(r.created).toBe(true);
+    expect(db.tenants.rows[0]).toMatchObject({ code: 'TC2', gstin: '21ABCDE1234F1Z5' });
+    expect(r.documentPrefixes).toContain('SP_SALES_INVOICE');
+    expect(db.formats.get('tc2|SP_PURCHASE_ORDER')).toEqual({ prefix: 'TC2', width: 5 });
+    // a GST invoice number stays within 16 characters: TC2/2026-27/0001 (4 digits)
+    expect(db.formats.get('tc2|SP_SALES_INVOICE')).toEqual({ prefix: 'TC2', width: 4 });
+    expect([...db.formats.keys()].some((k) => k.endsWith('|SP_VENDOR'))).toBe(false); // a code that never resets has no prefix
+  });
+
+  it('the same call again changes nothing (no second format, nothing changed)', async () => {
+    const { service, db } = setup();
+    await service.upsert(body({ code: 'TC2', gstin: '21ABCDE1234F1Z5' }));
+    const formats = db.formats.size;
+    const again = await service.upsert(body({ code: 'TC2', gstin: '21ABCDE1234F1Z5' }));
+    expect(again).toMatchObject({ created: false, changed: false });
+    expect(again.documentPrefixes).toBeUndefined();
+    expect(db.formats.size).toBe(formats);
+  });
+
+  it('an EXISTING institute that gets a code later keeps its numbering (data-safety rule); the code and GSTIN are stored', async () => {
+    const { service, db } = setup();
+    await service.upsert(body());
+    const r = await service.upsert(body({ code: 'EDN', gstin: '27ABCDE1234F1Z5' }));
+    expect(r.changed).toBe(true);
+    expect(db.tenants.rows[0]).toMatchObject({ code: 'EDN', gstin: '27ABCDE1234F1Z5' });
+    expect(db.formats.size).toBe(0);
+  });
+
+  it('a code never changes once set (409); the GSTIN follows the platform', async () => {
+    const { service, db } = setup();
+    await service.upsert(body({ code: 'TC2' }));
+    await expect(service.upsert(body({ code: 'TC3' }))).rejects.toBeInstanceOf(ConflictException);
+    await service.upsert(body({ code: 'TC2', gstin: '21ABCDE1234F1Z5' }));
+    expect(db.tenants.rows[0].gstin).toBe('21ABCDE1234F1Z5');
+  });
+
+  it('a body without code or GSTIN (every existing caller) behaves exactly as before', async () => {
+    const { service, db } = setup();
+    const r = await service.upsert(body());
+    expect(r).not.toHaveProperty('documentPrefixes');
+    expect(db.tenants.rows[0].code).toBeUndefined();
+    expect(db.formats.size).toBe(0);
+  });
+});
