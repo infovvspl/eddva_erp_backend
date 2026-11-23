@@ -1,5 +1,17 @@
 import { Type } from 'class-transformer';
-import { ArrayMaxSize, IsArray, IsIn, IsOptional, IsString, IsUUID, Matches, MaxLength, MinLength, ValidateNested } from 'class-validator';
+import {
+  ArrayMaxSize,
+  IsArray,
+  IsEmail,
+  IsIn,
+  IsOptional,
+  IsString,
+  IsUUID,
+  Matches,
+  MaxLength,
+  MinLength,
+  ValidateNested,
+} from 'class-validator';
 
 /** Same patterns as contracts/schemas (tenantSlug) and the platform's branch code. */
 export const TENANT_SLUG = /^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$/;
@@ -29,12 +41,35 @@ export class PlatformTenantDto {
   @IsOptional() @Matches(TENANT_SLUG) slug?: string;
   @IsString() @MinLength(2) @MaxLength(120) name: string;
   @IsIn(['SCHOOL', 'COACHING']) edition: 'SCHOOL' | 'COACHING';
-  @IsIn(['ACTIVE', 'TRIAL', 'SUSPENDED']) status: 'ACTIVE' | 'TRIAL' | 'SUSPENDED';
-  @IsOptional() @IsArray() @ArrayMaxSize(200) @ValidateNested({ each: true }) @Type(() => PlatformBranchDto) branches?: PlatformBranchDto[];
+  @IsIn(['ACTIVE', 'TRIAL', 'SUSPENDED']) status:
+    'ACTIVE' | 'TRIAL' | 'SUSPENDED';
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(200)
+  @ValidateNested({ each: true })
+  @Type(() => PlatformBranchDto)
+  branches?: PlatformBranchDto[];
   /** The tenant's ENABLED erp.* modules (the platform is the master). Absent: the copy the ERP has is kept. */
-  @IsOptional() @IsArray() @ArrayMaxSize(64) @IsString({ each: true }) @Matches(/^erp\.[a-z][a-z0-9_]*$/, { each: true }) modules?: string[];
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(64)
+  @IsString({ each: true })
+  @Matches(/^erp\.[a-z][a-z0-9_]*$/, { each: true })
+  modules?: string[];
   /** B10: the institute code (document prefix of a NEW institute). Never changes once set (409). */
   @IsOptional() @Matches(INSTITUTE_CODE) code?: string;
   /** B10: the institute's own GSTIN, printed on its invoices. */
   @IsOptional() @Matches(GSTIN) gstin?: string;
+}
+
+/** Body of POST /internal/platform/tenants/{platformTenantId}/owner-invite (contract ErpOwnerInviteRequest). */
+export class ErpOwnerInviteDto {
+  @IsEmail() @MaxLength(254) email: string;
+  @IsString() @MinLength(2) @MaxLength(120) name: string;
+}
+
+/** Body of POST /api/auth/set-password (the ERP web's set-password page). */
+export class ErpSetPasswordDto {
+  @IsString() @MaxLength(128) token: string;
+  @IsString() @MaxLength(128) password: string;
 }

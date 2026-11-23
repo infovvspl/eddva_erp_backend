@@ -1,7 +1,12 @@
 import { Module } from '@nestjs/common';
 import { APP_INTERCEPTOR } from '@nestjs/core';
 import { PlatformServiceKeyGuard } from './platform-service-key.guard';
-import { PlatformTenantsController } from './platform-tenants.controller';
+import { ErpOwnerInviteService } from './erp-owner-invite.service';
+import {
+  ErpOwnerInviteController,
+  ErpSetPasswordController,
+  PlatformTenantsController,
+} from './platform-tenants.controller';
 import { PlatformTenantsService } from './platform-tenants.service';
 import { TENANCY_CONFIG, loadTenancyConfig } from './tenancy.config';
 import { TenantCheckInterceptor } from './tenant-check.interceptor';
@@ -13,11 +18,16 @@ import { TenantRegistryService } from './tenant-registry.service';
  * change to the ERP is two empty tables.
  */
 @Module({
-  controllers: [PlatformTenantsController],
+  controllers: [
+    PlatformTenantsController,
+    ErpOwnerInviteController,
+    ErpSetPasswordController,
+  ],
   providers: [
     { provide: TENANCY_CONFIG, useFactory: () => loadTenancyConfig() },
     TenantRegistryService,
     PlatformTenantsService,
+    ErpOwnerInviteService,
     PlatformServiceKeyGuard,
     { provide: APP_INTERCEPTOR, useClass: TenantCheckInterceptor },
   ],

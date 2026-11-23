@@ -64,6 +64,7 @@ A test compares this list with the real route table, so a new exempt route needs
 <!-- licence-exempt:start -->
 - `POST /api/auth/login` (AuthController)
 - `GET /api/auth/me` (AuthController)
+- `POST /api/auth/set-password` (ErpSetPasswordController)
 - `GET /api/dashboard/summary` (DashboardController)
 - `GET /api/erp-modules/enabled` (ErpModulesController)
 - `GET /api/platform/admin/tenants` (SuperAdminController)
@@ -74,6 +75,8 @@ A test compares this list with the real route table, so a new exempt route needs
 - `GET /audit-logs` (AuditController)
 - `GET /erp-modules/enabled` (ErpModulesController)
 - `GET /` (AppController)
+- `POST /internal/platform/tenants/:platformTenantId/owner-invite` (ErpOwnerInviteController)
+- `GET /internal/platform/tenants/:platformTenantId` (PlatformTenantsController)
 - `POST /internal/platform/tenants` (PlatformTenantsController)
 <!-- licence-exempt:end -->
 

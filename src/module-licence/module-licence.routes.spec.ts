@@ -53,7 +53,8 @@ describe('the real route table and the module licence', () => {
     const exempt = classified.filter((x) => x.c.kind === 'exempt').length;
     expect(gated + exempt).toBe(routes.length);
     expect(gated).toBeGreaterThan(1000);
-    expect(exempt).toBeLessThan(15);
+    // 16 since 23 Nov 2026: + the owner invite (service key) and the ERP set-password page (one-time link); each one is listed in README.md
+    expect(exempt).toBeLessThan(20);
   });
 
   it('the platform-token sample route is exempt, and no existing module controller accepts platform tokens yet (WP3d wires them)', () => {

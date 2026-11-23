@@ -61,6 +61,7 @@ from the real route table; a test fails when this list and the code disagree, so
 - `GET /api/alumni/auth/sso` (AlumniAuthController)
 - `GET /api/alumni/public/directory` (PublicDirectoryController)
 - `POST /api/auth/login` (AuthController)
+- `POST /api/auth/set-password` (ErpSetPasswordController)
 - `POST /api/canteen/auth/login` (CanteenAuthController)
 - `GET /api/canteen/auth/sso` (CanteenAuthController)
 - `POST /api/front-office/auth/login` (FrontOfficeAuthController)

@@ -33,7 +33,7 @@ describe('routes with no authenticated user (skipped by the tenant check)', () =
 
   it('every open route is a login, an SSO exchange, a token-in-the-query lookup, a public page, ingest, or the root', () => {
     for (const r of open) {
-      const deliberate = /\/auth\/(login|sso|teacher-sso|me)$/.test(r.path) || /\/public\//.test(r.path) || /\/kiosk\//.test(r.path) || /\/tracking\/ingest\//.test(r.path) || r.path === '/';
+      const deliberate = /\/auth\/(login|sso|teacher-sso|me|set-password)$/.test(r.path) || /\/public\//.test(r.path) || /\/kiosk\//.test(r.path) || /\/tracking\/ingest\//.test(r.path) || r.path === '/';
       expect({ route: `${r.method} ${r.path}`, deliberate }).toEqual({ route: `${r.method} ${r.path}`, deliberate: true });
     }
   });

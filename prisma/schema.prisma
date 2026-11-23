@@ -6426,3 +6426,18 @@ model ErpBranch {
   @@index([tenant_id])
   @@map("erp_branches")
 }
+
+/// Owner decision 23 Nov 2026: one-time set-password links (the owner invite of a new institute). Only the SHA-256 of a
+/// token is stored. No foreign key (add-only; users are never touched by this table).
+model ErpPasswordToken {
+  id         String    @id @default(uuid())
+  token_hash String    @unique
+  user_id    String
+  purpose    String
+  expires_at DateTime
+  used_at    DateTime?
+  created_at DateTime  @default(now())
+
+  @@index([user_id])
+  @@map("erp_password_tokens")
+}
