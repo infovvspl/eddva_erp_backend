@@ -15,7 +15,7 @@ const T2 = '2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e';
 suite('ERP staff from the LMS (real database)', () => {
   let prisma: PrismaClient;
   let svc: StaffMembersService;
-  const ensure = jest.fn(async () => undefined);
+  const ensure = jest.fn(() => Promise.resolve(undefined));
 
   beforeAll(() => {
     const target = describeDatabase(url!);
@@ -24,7 +24,7 @@ suite('ERP staff from the LMS (real database)', () => {
         'ERP_TEST_DATABASE_URL must be a LOCAL database whose name ends in _test',
       );
     prisma = new PrismaClient({ datasourceUrl: url });
-    const audit = { log: jest.fn(async () => undefined) };
+    const audit = { log: jest.fn(() => Promise.resolve(undefined)) };
     svc = new StaffMembersService(
       prisma as never,
       audit as never,
@@ -34,6 +34,10 @@ suite('ERP staff from the LMS (real database)', () => {
     );
   });
   afterAll(async () => {
+    // leave nothing behind: the tenancy tests count every institute id in the database
+    await prisma.$executeRawUnsafe(
+      `DELETE FROM staff_members WHERE institute_id IN ('${INST}', 'inst-other')`,
+    );
     await prisma.$disconnect();
   });
   beforeEach(async () => {
