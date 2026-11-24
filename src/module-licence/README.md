@@ -76,6 +76,7 @@ A test compares this list with the real route table, so a new exempt route needs
 - `GET /erp-modules/enabled` (ErpModulesController)
 - `GET /` (AppController)
 - `POST /internal/platform/tenants/:platformTenantId/owner-invite` (ErpOwnerInviteController)
+- `POST /internal/platform/tenants/:platformTenantId/staff-from-lms` (StaffFromLmsController)
 - `GET /internal/platform/tenants/:platformTenantId` (PlatformTenantsController)
 - `POST /internal/platform/tenants` (PlatformTenantsController)
 <!-- licence-exempt:end -->
