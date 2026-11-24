@@ -1,5 +1,6 @@
 import { Controller, Get, InternalServerErrorException, UseGuards } from '@nestjs/common';
 import { ApiTags, ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
+import { PrismaService } from '../../prisma/prisma.service';
 import { StaffLmsSyncService } from './staff-lms-sync.service';
 import { StaffJwtGuard } from '../auth/staff-jwt.guard';
 import { StaffInstituteAdminViewOnlyGuard } from '../auth/staff-institute-admin-view-only.guard';
@@ -13,7 +14,23 @@ import type { StaffPlatformUser } from '../auth/staff-auth.service';
 @UseGuards(StaffJwtGuard, StaffInstituteAdminViewOnlyGuard, StaffPermissionsGuard)
 @Controller('api/staff/lms-teachers')
 export class LmsTeachersController {
-  constructor(private readonly lmsSync: StaffLmsSyncService) {}
+  constructor(
+    private readonly lmsSync: StaffLmsSyncService,
+    private readonly prisma: PrismaService,
+  ) {}
+
+  /**
+   * 24 Nov 2026: where this institute's teachers come from. "import": a school (this page lists the LMS teachers to import by
+   * hand, from the school database). "lms-sync": a coaching institute: teachers come from the LMS on their own (a teacher is
+   * an employee), so the web hides this page. An institute the ERP does not know through the platform counts as "import".
+   */
+  @Get('source')
+  @RequirePermission({ resource: 'staff_members', action: 'read' })
+  @ApiOperation({ summary: "Where this institute's teachers come from: import (school) or lms-sync (coaching)" })
+  async source(@StaffUser() actor: StaffPlatformUser): Promise<{ source: 'import' | 'lms-sync' }> {
+    const tenant = await this.prisma.erpTenant.findUnique({ where: { institute_id: actor.institute_id }, select: { edition: true } });
+    return { source: tenant?.edition === 'COACHING' ? 'lms-sync' : 'import' };
+  }
 
   @Get()
   @RequirePermission({ resource: 'staff_members', action: 'read' })
