@@ -7,7 +7,7 @@ export enum PassengerStatusDto {
   inactive = 'inactive',
 }
 
-export class UpdatePassengerDto extends PartialType(OmitType(CreatePassengerDto, ['type'] as const)) {
+export class UpdatePassengerDto extends PartialType(OmitType(CreatePassengerDto, ['type', 'branch_id'] as const)) {
   @ApiPropertyOptional({ enum: PassengerStatusDto })
   @IsOptional()
   @IsEnum(PassengerStatusDto)

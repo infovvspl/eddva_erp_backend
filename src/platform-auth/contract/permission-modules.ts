@@ -596,5 +596,95 @@ export const PERMISSION_MODULES: Record<string, { module: string; scopes: string
     "scopes": [
       "all"
     ]
+  },
+  "erp.transport.vehicle.view": {
+    "module": "erp.transport",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.transport.vehicle.manage": {
+    "module": "erp.transport",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.transport.route.view": {
+    "module": "erp.transport",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.transport.route.manage": {
+    "module": "erp.transport",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.transport.driver.view": {
+    "module": "erp.transport",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.transport.driver.manage": {
+    "module": "erp.transport",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.transport.passenger.view": {
+    "module": "erp.transport",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.transport.passenger.manage": {
+    "module": "erp.transport",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.transport.fee.view": {
+    "module": "erp.transport",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.transport.fee.record": {
+    "module": "erp.transport",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.transport.dashboard.view": {
+    "module": "erp.transport",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.transport.config.view": {
+    "module": "erp.transport",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.transport.config.manage": {
+    "module": "erp.transport",
+    "scopes": [
+      "all"
+    ]
   }
 };

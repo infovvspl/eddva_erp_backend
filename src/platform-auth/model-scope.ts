@@ -59,6 +59,11 @@ export const MODEL_SCOPES = {
   StaffMember: withOwner,
   // Accounts (26 Nov 2026). A voucher is the only branch-wise table: its set-up tables (chart of accounts, cost centers, years) are institute-wide.
   // Its columns are camelCase like the rest of the Accounts tables. Accounts keys allow only the scopes `branch` and `all`, so no owner column.
+  // Transport (26 Nov 2026). Stops, assignments, GPS data, subscriptions and payments follow their parent (vehicle / route / passenger). Fee plans are institute-wide.
+  TransportVehicle: withoutOwner,
+  TransportRoute: withoutOwner,
+  TransportDriver: withoutOwner,
+  TransportPassenger: withoutOwner,
   Voucher: { instituteField: 'instituteId', branchField: 'branchId', ownerFields: [] },
 } as const satisfies Record<string, ModelScope>;
 

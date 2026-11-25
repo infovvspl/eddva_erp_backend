@@ -1,5 +1,7 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
+import { BranchWriteGate } from '../../platform-auth/branch-write-gate';
+import { TrActor, trScopeOf } from '../common/tr-actor';
 import { TransportAuditService } from '../common/transport-audit.service';
 import { TRANSPORT_ENTITY } from '../common/transport-entities';
 import { CreateFeePlanDto } from './dto/create-fee-plan.dto';
@@ -13,6 +15,7 @@ export class FeesService {
     private readonly prisma: PrismaService,
     private readonly audit: TransportAuditService,
     private readonly autoPosting: AutoPostingService,
+    private readonly branchGate: BranchWriteGate,
   ) {}
 
   // ─── Fee Plans ────────────────────────────────────────────────────────
@@ -45,9 +48,10 @@ export class FeesService {
 
   // ─── Subscriptions ────────────────────────────────────────────────────
 
-  async createSubscription(instituteId: string, passengerId: number, feePlanId: number, dto: CreateSubscriptionDto, actorId?: string) {
-    const passenger = await this.prisma.transportPassenger.findFirst({ where: { passenger_id: passengerId, institute_id: instituteId } });
+  async createSubscription(instituteId: string, passengerId: number, feePlanId: number, dto: CreateSubscriptionDto, actorId?: string, actor?: TrActor) {
+    const passenger = await this.prisma.transportPassenger.findFirst({ where: { AND: [{ passenger_id: passengerId, institute_id: instituteId }, trScopeOf(actor, 'TransportPassenger')] } });
     if (!passenger) throw new NotFoundException(`Passenger #${passengerId} not found`);
+    if (passenger.branch_id) await this.branchGate.assertWritable(passenger.branch_id);
     await this.assertPlanExists(instituteId, feePlanId);
 
     const subscription = await this.prisma.transportPassengerFeeSubscription.create({
@@ -57,15 +61,16 @@ export class FeesService {
     return subscription;
   }
 
-  async getPassengerSubscriptions(instituteId: string, passengerId: number) {
-    const passenger = await this.prisma.transportPassenger.findFirst({ where: { passenger_id: passengerId, institute_id: instituteId } });
+  async getPassengerSubscriptions(instituteId: string, passengerId: number, actor?: TrActor) {
+    const passenger = await this.prisma.transportPassenger.findFirst({ where: { AND: [{ passenger_id: passengerId, institute_id: instituteId }, trScopeOf(actor, 'TransportPassenger')] } });
     if (!passenger) throw new NotFoundException(`Passenger #${passengerId} not found`);
     return this.prisma.transportPassengerFeeSubscription.findMany({ where: { passenger_id: passengerId }, include: { fee_plan: true }, orderBy: { start_date: 'desc' } });
   }
 
-  private async assertSubscriptionExists(instituteId: string, id: number) {
+  private async assertSubscriptionExists(instituteId: string, id: number, actor?: TrActor) {
     const subscription = await this.prisma.transportPassengerFeeSubscription.findFirst({
-      where: { subscription_id: id, passenger: { institute_id: instituteId } },
+      where: { subscription_id: id, passenger: { AND: [{ institute_id: instituteId }, trScopeOf(actor, 'TransportPassenger')] } },
+      include: { passenger: { select: { branch_id: true } } },
     });
     if (!subscription) throw new NotFoundException(`Subscription #${id} not found`);
     return subscription;
@@ -73,8 +78,10 @@ export class FeesService {
 
   // ─── Payments ─────────────────────────────────────────────────────────
 
-  async recordPayment(instituteId: string, subscriptionId: number, dto: RecordPaymentDto, actorId?: string) {
-    await this.assertSubscriptionExists(instituteId, subscriptionId);
+  async recordPayment(instituteId: string, subscriptionId: number, dto: RecordPaymentDto, actorId?: string, actor?: TrActor) {
+    const subscription = await this.assertSubscriptionExists(instituteId, subscriptionId, actor);
+    const branchId = subscription.passenger.branch_id;
+    if (branchId) await this.branchGate.assertWritable(branchId);
 
     const payment = await this.prisma.transportFeePayment.create({
       data: {
@@ -90,6 +97,7 @@ export class FeesService {
 
     await this.autoPosting.postTransportFeePayment({
       instituteId,
+      branchId, // the voucher is filed in the passenger's branch
       paymentId: payment.payment_id,
       subscriptionId,
       paymentDate: payment.payment_date,
@@ -100,8 +108,8 @@ export class FeesService {
     return payment;
   }
 
-  async getPayments(instituteId: string, subscriptionId: number) {
-    await this.assertSubscriptionExists(instituteId, subscriptionId);
+  async getPayments(instituteId: string, subscriptionId: number, actor?: TrActor) {
+    await this.assertSubscriptionExists(instituteId, subscriptionId, actor);
     return this.prisma.transportFeePayment.findMany({ where: { subscription_id: subscriptionId }, orderBy: { payment_date: 'desc' } });
   }
 }

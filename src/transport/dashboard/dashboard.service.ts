@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 
 import { PrismaService } from '../../prisma/prisma.service';
+import { TrActor, trScopeOf } from '../common/tr-actor';
 import { requireInstituteId } from '../../common/utils/require-institute.util';
 
 const RECENT_ALERTS_SIZE = 5;
@@ -95,8 +96,14 @@ export class DashboardService {
     instituteId: string,
     from?: string,
     to?: string,
+    actor?: TrActor,
   ): Promise<TransportDashboardSummary> {
     const instId = requireInstituteId(instituteId);
+    // every figure covers only the caller's branches: the branch filter of each table is added next to its institute
+    const sv = trScopeOf(actor, 'TransportVehicle');
+    const sr = trScopeOf(actor, 'TransportRoute');
+    const sd = trScopeOf(actor, 'TransportDriver');
+    const sp = trScopeOf(actor, 'TransportPassenger');
 
     const now = new Date();
 
@@ -148,12 +155,14 @@ export class DashboardService {
       this.prisma.transportVehicle.count({
         where: {
           institute_id: instId,
+          AND: [sv],
         },
       }),
 
       this.prisma.transportVehicle.count({
         where: {
           institute_id: instId,
+          AND: [sv],
           is_active: true,
         },
       }),
@@ -167,6 +176,7 @@ export class DashboardService {
       this.prisma.transportRoute.count({
         where: {
           institute_id: instId,
+          AND: [sr],
         },
       }),
 
@@ -179,12 +189,14 @@ export class DashboardService {
       this.prisma.transportDriver.count({
         where: {
           institute_id: instId,
+          AND: [sd],
         },
       }),
 
       this.prisma.transportDriver.count({
         where: {
           institute_id: instId,
+          AND: [sd],
           status: 'active',
         },
       }),
@@ -196,6 +208,7 @@ export class DashboardService {
       this.prisma.transportDriver.count({
         where: {
           institute_id: instId,
+          AND: [sd],
           status: 'active',
           license_expiry: {
             gte: now,
@@ -208,6 +221,7 @@ export class DashboardService {
         by: ['status'],
         where: {
           institute_id: instId,
+          AND: [sd],
         },
         _count: {
           _all: true,
@@ -223,12 +237,14 @@ export class DashboardService {
       this.prisma.transportPassenger.count({
         where: {
           institute_id: instId,
+          AND: [sp],
         },
       }),
 
       this.prisma.transportPassenger.count({
         where: {
           institute_id: instId,
+          AND: [sp],
           status: 'active',
         },
       }),
@@ -237,6 +253,7 @@ export class DashboardService {
         by: ['type'],
         where: {
           institute_id: instId,
+          AND: [sp],
         },
         _count: {
           _all: true,
@@ -254,6 +271,7 @@ export class DashboardService {
         where: {
           passenger: {
             institute_id: instId,
+            AND: [sp],
           },
         },
         _count: {
@@ -281,6 +299,7 @@ export class DashboardService {
           subscription: {
             passenger: {
               institute_id: instId,
+              AND: [sp],
             },
           },
         },
@@ -308,6 +327,7 @@ export class DashboardService {
 
           vehicle: {
             institute_id: instId,
+            AND: [sv],
           },
         },
 
@@ -322,6 +342,7 @@ export class DashboardService {
 
           vehicle: {
             institute_id: instId,
+            AND: [sv],
           },
         },
       }),
@@ -336,6 +357,7 @@ export class DashboardService {
         where: {
           vehicle: {
             institute_id: instId,
+            AND: [sv],
           },
 
           next_service_due_date: {
@@ -356,6 +378,7 @@ export class DashboardService {
 
           vehicle: {
             institute_id: instId,
+            AND: [sv],
           },
         },
 

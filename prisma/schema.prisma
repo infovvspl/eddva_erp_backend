@@ -2354,6 +2354,8 @@ model InventoryPermission {
 model TransportVehicle {
   vehicle_id          Int      @id @default(autoincrement())
   institute_id        String
+  /// The branch this belongs to; NULL = the whole institute (every record from before branch-wise transport).
+  branch_id String?
   registration_number String
   capacity            Int      @default(40)
   model               String?
@@ -2369,12 +2371,15 @@ model TransportVehicle {
   maintenance       TransportVehicleMaintenance[]
 
   @@unique([institute_id, registration_number])
+  @@index([institute_id, branch_id])
   @@map("transport_vehicles")
 }
 
 model TransportRoute {
   route_id       Int      @id @default(autoincrement())
   institute_id   String
+  /// The branch this belongs to; NULL = the whole institute (every record from before branch-wise transport).
+  branch_id String?
   name           String
   start_location String
   end_location   String
@@ -2386,6 +2391,7 @@ model TransportRoute {
   allocations         TransportPassengerRouteAllocation[]
   fee_plans           TransportFeePlan[]
 
+  @@index([institute_id, branch_id])
   @@map("transport_routes")
 }
 
@@ -2447,6 +2453,8 @@ enum TransportPassengerStatus {
 model TransportPassenger {
   passenger_id    Int                      @id @default(autoincrement())
   institute_id    String
+  /// The branch this belongs to; NULL = the whole institute (every record from before branch-wise transport).
+  branch_id String?
   external_ref_id String?
   name            String
   phone           String?
@@ -2459,6 +2467,7 @@ model TransportPassenger {
   subscriptions TransportPassengerFeeSubscription[]
 
   @@index([institute_id])
+  @@index([institute_id, branch_id])
   @@map("transport_passengers")
 }
 
@@ -2498,6 +2507,8 @@ enum TransportDriverStatus {
 model TransportDriver {
   driver_id      Int                   @id @default(autoincrement())
   institute_id   String
+  /// The branch this belongs to; NULL = the whole institute (every record from before branch-wise transport).
+  branch_id String?
   name           String
   phone          String
   license_number String
@@ -2514,6 +2525,7 @@ model TransportDriver {
   route_assignments TransportRouteVehicleAssignment[]
 
   @@index([institute_id])
+  @@index([institute_id, branch_id])
   @@map("transport_drivers")
 }
 

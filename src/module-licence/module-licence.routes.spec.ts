@@ -57,12 +57,12 @@ describe('the real route table and the module licence', () => {
     expect(exempt).toBeLessThan(20);
   });
 
-  it('the platform-token sample route is exempt, and only the modules wired so far (Student fees, Staff / HR, Front Office, Admission, Accounts) accept platform tokens (WP3d wires the rest, one module at a time)', () => {
+  it('the platform-token sample route is exempt, and only the modules wired so far (Student fees, Staff / HR, Front Office, Admission, Accounts, Transport) accept platform tokens (WP3d wires the rest, one module at a time)', () => {
     const keyed = platformKeyedRoutes(AppModule);
     expect(keyed.map((k) => `${k.method} ${k.path} ${k.key}`)).toContain('GET /api/platform/sample/departments erp.sample.view');
     const others = keyed.filter((k) => k.path !== '/api/platform/sample/departments');
     expect(others.length).toBeGreaterThan(0);
-    const wired = others.filter((k) => !/^\/api\/(student-fees|staff|front-office|admission|accounts)\//.test(k.path));
+    const wired = others.filter((k) => !/^\/api\/(student-fees|staff|front-office|admission|accounts|transport)\//.test(k.path));
     expect(wired.map((k) => `${k.method} ${k.path}`)).toEqual([]); // a module is added to this list on purpose, with its tests
   });
 

@@ -1,7 +1,9 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
+import { BranchWriteGate } from '../../platform-auth/branch-write-gate';
 import { TransportAuditService } from '../common/transport-audit.service';
 import { TRANSPORT_ENTITY } from '../common/transport-entities';
+import { TrActor, assertSameBranch, trBranchOf, trScopeOf } from '../common/tr-actor';
 import { CreateDriverDto } from './dto/create-driver.dto';
 import { UpdateDriverDto } from './dto/update-driver.dto';
 import { CreateDriverDocumentDto } from './dto/create-driver-document.dto';
@@ -21,17 +23,25 @@ function withEffectiveStatus<T extends { status: string; license_expiry: Date }>
   return driver;
 }
 
+/**
+ * Branch-wise: a driver belongs to one branch (NULL = the whole institute, as before). Documents and vehicle history follow the driver.
+ * The optional `actor` is the platform user; without it (the module login) nothing is filtered, exactly as before.
+ */
 @Injectable()
 export class DriversService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: TransportAuditService,
+    private readonly branchGate: BranchWriteGate,
   ) {}
 
-  async create(instituteId: string, dto: CreateDriverDto, actorId?: string) {
+  async create(instituteId: string, dto: CreateDriverDto, actorId?: string, actor?: TrActor) {
+    const branch_id = trBranchOf(actor);
+    if (branch_id) await this.branchGate.assertWritable(branch_id);
     const driver = await this.prisma.transportDriver.create({
       data: {
         institute_id: instituteId,
+        branch_id,
         name: dto.name,
         phone: dto.phone,
         license_number: dto.license_number,
@@ -45,25 +55,37 @@ export class DriversService {
     return driver;
   }
 
-  async findAll(instituteId: string, search?: string) {
+  async findAll(instituteId: string, search?: string, actor?: TrActor) {
     const drivers = await this.prisma.transportDriver.findMany({
       where: {
-        institute_id: instituteId,
-        OR: search ? [{ name: { contains: search, mode: 'insensitive' } }, { license_number: { contains: search, mode: 'insensitive' } }] : undefined,
+        AND: [
+          {
+            institute_id: instituteId,
+            OR: search ? [{ name: { contains: search, mode: 'insensitive' } }, { license_number: { contains: search, mode: 'insensitive' } }] : undefined,
+          },
+          trScopeOf(actor, 'TransportDriver'),
+        ],
       },
       orderBy: { name: 'asc' },
     });
     return drivers.map(withEffectiveStatus);
   }
 
-  async findOne(instituteId: string, id: number) {
-    const driver = await this.prisma.transportDriver.findFirst({ where: { driver_id: id, institute_id: instituteId } });
+  async findOne(instituteId: string, id: number, actor?: TrActor) {
+    const driver = await this.prisma.transportDriver.findFirst({ where: { AND: [{ driver_id: id, institute_id: instituteId }, trScopeOf(actor, 'TransportDriver')] } });
     if (!driver) throw new NotFoundException(`Driver #${id} not found`);
     return withEffectiveStatus(driver);
   }
 
-  async update(instituteId: string, id: number, dto: UpdateDriverDto, actorId?: string) {
-    await this.findOne(instituteId, id);
+  /** For a change: the driver inside the caller's branches, and its branch must be open. */
+  private async findForWrite(instituteId: string, id: number, actor?: TrActor) {
+    const driver = await this.findOne(instituteId, id, actor);
+    if (driver.branch_id) await this.branchGate.assertWritable(driver.branch_id);
+    return driver;
+  }
+
+  async update(instituteId: string, id: number, dto: UpdateDriverDto, actorId?: string, actor?: TrActor) {
+    await this.findForWrite(instituteId, id, actor);
     const updated = await this.prisma.transportDriver.update({
       where: { driver_id: id },
       data: {
@@ -83,8 +105,8 @@ export class DriversService {
 
   // ─── Documents ────────────────────────────────────────────────────────
 
-  async addDocument(instituteId: string, driverId: number, dto: CreateDriverDocumentDto, actorId?: string) {
-    await this.findOne(instituteId, driverId);
+  async addDocument(instituteId: string, driverId: number, dto: CreateDriverDocumentDto, actorId?: string, actor?: TrActor) {
+    await this.findForWrite(instituteId, driverId, actor);
     const doc = await this.prisma.transportDriverDocument.create({
       data: { driver_id: driverId, doc_type: dto.doc_type, doc_url: dto.doc_url, expiry_date: dto.expiry_date ? new Date(dto.expiry_date) : undefined },
     });
@@ -92,17 +114,18 @@ export class DriversService {
     return doc;
   }
 
-  async getDocuments(instituteId: string, driverId: number) {
-    await this.findOne(instituteId, driverId);
+  async getDocuments(instituteId: string, driverId: number, actor?: TrActor) {
+    await this.findOne(instituteId, driverId, actor);
     return this.prisma.transportDriverDocument.findMany({ where: { driver_id: driverId }, orderBy: { created_at: 'desc' } });
   }
 
   // ─── Vehicle History ──────────────────────────────────────────────────
 
-  async assignVehicle(instituteId: string, driverId: number, vehicleId: number, dto: AssignVehicleToDriverDto, actorId?: string) {
-    await this.findOne(instituteId, driverId);
-    const vehicle = await this.prisma.transportVehicle.findFirst({ where: { vehicle_id: vehicleId, institute_id: instituteId } });
+  async assignVehicle(instituteId: string, driverId: number, vehicleId: number, dto: AssignVehicleToDriverDto, actorId?: string, actor?: TrActor) {
+    const driver = await this.findForWrite(instituteId, driverId, actor);
+    const vehicle = await this.prisma.transportVehicle.findFirst({ where: { AND: [{ vehicle_id: vehicleId, institute_id: instituteId }, trScopeOf(actor, 'TransportVehicle')] } });
     if (!vehicle) throw new NotFoundException(`Vehicle #${vehicleId} not found`);
+    assertSameBranch(actor, driver, vehicle);
 
     const history = await this.prisma.transportDriverVehicleHistory.create({
       data: { driver_id: driverId, vehicle_id: vehicleId, assigned_from: new Date(dto.assigned_from) },
@@ -117,8 +140,8 @@ export class DriversService {
     return history;
   }
 
-  async getVehicleHistory(instituteId: string, driverId: number) {
-    await this.findOne(instituteId, driverId);
+  async getVehicleHistory(instituteId: string, driverId: number, actor?: TrActor) {
+    await this.findOne(instituteId, driverId, actor);
     return this.prisma.transportDriverVehicleHistory.findMany({
       where: { driver_id: driverId },
       include: { vehicle: true },

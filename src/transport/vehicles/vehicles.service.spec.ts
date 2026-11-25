@@ -3,6 +3,7 @@ import { ConflictException, NotFoundException } from '@nestjs/common';
 import { VehiclesService } from './vehicles.service';
 import { PrismaService } from '../../prisma/prisma.service';
 import { TransportAuditService } from '../common/transport-audit.service';
+import { BranchWriteGate } from '../../platform-auth/branch-write-gate';
 
 describe('VehiclesService', () => {
   let service: VehiclesService;
@@ -25,6 +26,7 @@ describe('VehiclesService', () => {
         VehiclesService,
         { provide: PrismaService, useValue: mockPrisma },
         { provide: TransportAuditService, useValue: mockAudit },
+        { provide: BranchWriteGate, useValue: { assertWritable: jest.fn() } },
       ],
     }).compile();
     service = module.get(VehiclesService);
@@ -40,7 +42,7 @@ describe('VehiclesService', () => {
   it('scopes findOne by institute_id so a vehicle from another institute 404s', async () => {
     mockPrisma.transportVehicle.findFirst.mockResolvedValue(null);
     await expect(service.findOne('INST_1', 1)).rejects.toThrow(NotFoundException);
-    expect(mockPrisma.transportVehicle.findFirst).toHaveBeenCalledWith({ where: { vehicle_id: 1, institute_id: 'INST_1' } });
+    expect(mockPrisma.transportVehicle.findFirst).toHaveBeenCalledWith({ where: { AND: [{ vehicle_id: 1, institute_id: 'INST_1' }, {}] } });
   });
 
   it('converts a foreign-key violation on delete into a friendly Conflict instead of a raw Prisma error', async () => {
