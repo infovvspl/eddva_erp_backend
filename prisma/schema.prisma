@@ -5940,6 +5940,10 @@ model StaffMember {
   lms_sync_error      String?
   lms_last_attempt_at DateTime?
 
+  /// The staff member's (main) branch, as an ERP `branches.id`. NULL = the whole institute (every row from before branches).
+  /// Leave, salary and payslips take their branch from their staff member, so there is one source of truth.
+  branch_id String?
+
   leave_balances     LeaveBalance[]
   leave_applications LeaveApplication[]
   salary_structures  StaffSalaryStructure[]
@@ -5950,6 +5954,7 @@ model StaffMember {
   @@index([institute_id, department_id])
   @@index([institute_id, status])
   @@index([institute_id, full_name])
+  @@index([institute_id, branch_id])
   @@map("staff_members")
 }
 

@@ -21,6 +21,9 @@ import {
 import { ImportLmsTeacherDto } from './dto/import-lms-teacher.dto';
 import { LeaveBalancesService } from '../leave-balances/leave-balances.service';
 import { StaffLmsSyncService } from '../lms-sync/staff-lms-sync.service';
+import { HrActor, staffScopeOf } from '../common/hr-actor';
+import { BranchWriteGate } from '../../platform-auth/branch-write-gate';
+import type { Where } from '../../platform-auth/scope-filter';
 
 @Injectable()
 export class StaffMembersService {
@@ -30,6 +33,7 @@ export class StaffMembersService {
     private readonly numbering: StaffNumberingService,
     private readonly leaveBalances: LeaveBalancesService,
     private readonly lmsSync: StaffLmsSyncService,
+    private readonly branchGate: BranchWriteGate,
   ) {}
 
   private async assertDepartmentExists(
@@ -58,8 +62,11 @@ export class StaffMembersService {
     return manager;
   }
 
-  async create(actor: StaffPlatformUser, dto: CreateStaffMemberDto) {
+  /** Branch-wise: a staff member belongs to one (main) branch. NULL = the whole institute, as every staff member from before. */
+  async create(actor: HrActor, dto: CreateStaffMemberDto) {
     const institute_id = requireInstituteId(actor.institute_id);
+    const branch_id = actor.createBranch ? actor.createBranch() : null;
+    if (branch_id) await this.branchGate.assertWritable(branch_id);
     if (dto.department_id) {
       await this.assertDepartmentExists(institute_id, dto.department_id);
     }
@@ -95,6 +102,7 @@ export class StaffMembersService {
         date_of_joining: new Date(dto.date_of_joining),
         reporting_to_id: dto.reporting_to_id,
         created_by: actor.eddva_user_id,
+        branch_id,
       },
     });
 
@@ -127,8 +135,10 @@ export class StaffMembersService {
    * as already `synced`: there is nothing left to push, the LMS record
    * already exists.
    */
-  async importFromLms(actor: StaffPlatformUser, dto: ImportLmsTeacherDto) {
+  async importFromLms(actor: HrActor, dto: ImportLmsTeacherDto) {
     const institute_id = requireInstituteId(actor.institute_id);
+    const branch_id = actor.createBranch ? actor.createBranch() : null;
+    if (branch_id) await this.branchGate.assertWritable(branch_id);
 
     const existingByCode = await this.prisma.staffMember.findFirst({
       where: { staff_code: dto.employee_id, institute_id },
@@ -172,6 +182,7 @@ export class StaffMembersService {
         created_by: actor.eddva_user_id,
         lms_teacher_ref: dto.teacher_id,
         lms_sync_status: 'synced',
+        branch_id,
       },
     });
 
@@ -325,11 +336,12 @@ export class StaffMembersService {
     };
   }
 
-  async findAll(instituteId: string, query: QueryStaffMemberDto) {
+  /** `scope` is the caller's branch filter (a platform token); omitted for a module login, which sees the whole institute as before. */
+  async findAll(instituteId: string, query: QueryStaffMemberDto, scope: Where = {}) {
     const { skip, take, page, limit } = parsePagination(query);
     const institute_id = requireInstituteId(instituteId);
     const where = {
-      institute_id,
+      AND: [{ institute_id }, scope],
       staff_type: query.staff_type,
       status: query.status,
       department_id: query.department_id,
@@ -367,9 +379,9 @@ export class StaffMembersService {
     return { data, pagination: buildMeta(total, page, limit) };
   }
 
-  async findOne(instituteId: string, id: number) {
+  async findOne(instituteId: string, id: number, scope: Where = {}) {
     const member = await this.prisma.staffMember.findFirst({
-      where: { staff_id: id, institute_id: requireInstituteId(instituteId) },
+      where: { AND: [{ staff_id: id, institute_id: requireInstituteId(instituteId) }, scope] },
       include: { department: true, reporting_to: true },
     });
     if (!member) throw new NotFoundException(`Staff member #${id} not found`);
@@ -377,12 +389,13 @@ export class StaffMembersService {
   }
 
   async update(
-    actor: StaffPlatformUser,
+    actor: HrActor,
     id: number,
     dto: UpdateStaffMemberDto,
   ) {
     const institute_id = requireInstituteId(actor.institute_id);
-    const existing = await this.findOne(institute_id, id);
+    const existing = await this.findOne(institute_id, id, staffScopeOf(actor));
+    if (existing.branch_id) await this.branchGate.assertWritable(existing.branch_id); // a closed branch is read-only
 
     let newDepartment: { name: string } | undefined;
     if (dto.department_id) {
@@ -455,12 +468,13 @@ export class StaffMembersService {
 
   /** Relieve a staff member (resignation/termination). They stop reporting to anyone new, but history is kept. */
   async relieve(
-    actor: StaffPlatformUser,
+    actor: HrActor,
     id: number,
     dto: RelieveStaffMemberDto,
   ) {
     const institute_id = requireInstituteId(actor.institute_id);
-    const existing = await this.findOne(institute_id, id);
+    const existing = await this.findOne(institute_id, id, staffScopeOf(actor));
+    if (existing.branch_id) await this.branchGate.assertWritable(existing.branch_id); // a closed branch is read-only
     if (existing.status !== 'active') {
       throw new ConflictException(
         `Staff member #${id} is already ${existing.status}`,
@@ -494,12 +508,13 @@ export class StaffMembersService {
 
   /** Reinstate a previously relieved staff member (re-hire). */
   async reinstate(
-    actor: StaffPlatformUser,
+    actor: HrActor,
     id: number,
     dto: ReinstateStaffMemberDto,
   ) {
     const institute_id = requireInstituteId(actor.institute_id);
-    const existing = await this.findOne(institute_id, id);
+    const existing = await this.findOne(institute_id, id, staffScopeOf(actor));
+    if (existing.branch_id) await this.branchGate.assertWritable(existing.branch_id); // a closed branch is read-only
     if (existing.status === 'active') {
       throw new ConflictException(`Staff member #${id} is already active`);
     }

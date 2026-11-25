@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import { requireInstituteId } from '../../common/utils/require-institute.util';
+import type { Where } from '../../platform-auth/scope-filter';
 
 /**
  * All metrics are computed via COUNT/GROUP BY aggregate queries — never by
@@ -10,25 +11,27 @@ import { requireInstituteId } from '../../common/utils/require-institute.util';
 export class DashboardService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async getSummary(instituteId: string) {
+  /** `scope` is the caller's branch filter (a platform token): the counts are then for their branch only. */
+  async getSummary(instituteId: string, scope: Where = {}) {
     const institute_id = requireInstituteId(instituteId);
+    const base = { AND: [{ institute_id }, scope] };
 
     const [total, active, byType, byStatus, byDepartmentRaw] = await Promise.all([
-      this.prisma.staffMember.count({ where: { institute_id } }),
-      this.prisma.staffMember.count({ where: { institute_id, status: 'active' } }),
+      this.prisma.staffMember.count({ where: base }),
+      this.prisma.staffMember.count({ where: { AND: [{ institute_id }, scope], status: 'active' } }),
       this.prisma.staffMember.groupBy({
         by: ['staff_type'],
-        where: { institute_id, status: 'active' },
+        where: { AND: [{ institute_id }, scope], status: 'active' },
         _count: { _all: true },
       }),
       this.prisma.staffMember.groupBy({
         by: ['status'],
-        where: { institute_id },
+        where: base,
         _count: { _all: true },
       }),
       this.prisma.staffMember.groupBy({
         by: ['department_id'],
-        where: { institute_id, status: 'active' },
+        where: { AND: [{ institute_id }, scope], status: 'active' },
         _count: { _all: true },
       }),
     ]);

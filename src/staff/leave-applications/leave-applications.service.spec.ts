@@ -40,7 +40,7 @@ describe('LeaveApplicationsService', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockPrisma.$transaction.mockImplementation((ops: any[]) => Promise.all(ops));
-    service = new LeaveApplicationsService(mockPrisma as any, mockAudit as any, mockNotifications as any);
+    service = new LeaveApplicationsService(mockPrisma as any, mockAudit as any, mockNotifications as any, { assertWritable: jest.fn() } as any);
   });
 
   describe('apply', () => {

@@ -37,4 +37,12 @@ export class ImportLmsTeacherDto {
   @IsOptional()
   @IsDateString()
   date_of_joining?: string;
+
+  @ApiPropertyOptional({
+    description: 'Platform branch id. With a platform token: the branch this staff member belongs to (needed when your role covers more than one branch). Ignored for the module login: the staff member then belongs to the whole institute.',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  branch_id?: string;
 }

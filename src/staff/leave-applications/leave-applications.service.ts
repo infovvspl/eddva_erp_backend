@@ -10,6 +10,9 @@ import { StaffPlatformUser } from '../auth/staff-auth.service';
 import { CreateLeaveApplicationDto } from './dto/create-leave-application.dto';
 import { DecideLeaveApplicationDto } from './dto/decide-leave-application.dto';
 import { QueryLeaveApplicationDto } from './dto/query-leave-application.dto';
+import { HrActor, staffScopeOf, viaStaff } from '../common/hr-actor';
+import { BranchWriteGate } from '../../platform-auth/branch-write-gate';
+import type { Where } from '../../platform-auth/scope-filter';
 
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
@@ -24,11 +27,12 @@ export class LeaveApplicationsService {
     private readonly prisma: PrismaService,
     private readonly audit: StaffAuditService,
     private readonly notifications: StaffNotificationService,
+    private readonly branchGate: BranchWriteGate,
   ) {}
 
-  private async assertActiveStaff(instituteId: string, staffId: number) {
+  private async assertActiveStaff(instituteId: string, staffId: number, scope: Where = {}) {
     const staff = await this.prisma.staffMember.findFirst({
-      where: { staff_id: staffId, institute_id: instituteId },
+      where: { AND: [{ staff_id: staffId, institute_id: instituteId }, scope] },
     });
     if (!staff) throw new NotFoundException(`Staff member #${staffId} not found`);
     if (staff.status !== 'active') {
@@ -57,9 +61,10 @@ export class LeaveApplicationsService {
     return leaveType;
   }
 
-  async apply(actor: StaffPlatformUser, dto: CreateLeaveApplicationDto) {
+  async apply(actor: HrActor, dto: CreateLeaveApplicationDto) {
     const institute_id = requireInstituteId(actor.institute_id);
-    const staff = await this.assertActiveStaff(institute_id, dto.staff_id);
+    const staff = await this.assertActiveStaff(institute_id, dto.staff_id, staffScopeOf(actor));
+    if (staff.branch_id) await this.branchGate.assertWritable(staff.branch_id); // a closed branch is read-only
     const leaveType = await this.assertApplicableLeaveType(institute_id, dto.leave_type_id, staff.staff_type);
 
     const from_date = new Date(dto.from_date);
@@ -142,11 +147,12 @@ export class LeaveApplicationsService {
     return application;
   }
 
-  async findAll(instituteId: string, query: QueryLeaveApplicationDto) {
+  /** `scope` is the caller's branch filter through the staff member (`viaStaff`); omitted for a module login (whole institute). */
+  async findAll(instituteId: string, query: QueryLeaveApplicationDto, scope: Where = {}) {
     const { skip, take, page, limit } = parsePagination(query);
     const institute_id = requireInstituteId(instituteId);
     const where = {
-      institute_id,
+      AND: [{ institute_id }, scope],
       staff_id: query.staff_id,
       leave_type_id: query.leave_type_id,
       status: query.status,
@@ -169,9 +175,9 @@ export class LeaveApplicationsService {
     return { data, pagination: buildMeta(total, page, limit) };
   }
 
-  async findOne(instituteId: string, id: number) {
+  async findOne(instituteId: string, id: number, scope: Where = {}) {
     const application = await this.prisma.leaveApplication.findFirst({
-      where: { application_id: id, institute_id: requireInstituteId(instituteId) },
+      where: { AND: [{ application_id: id, institute_id: requireInstituteId(instituteId) }, scope] },
       include: { staff: true, leave_type: true },
     });
     if (!application) throw new NotFoundException(`Leave application #${id} not found`);
@@ -189,9 +195,10 @@ export class LeaveApplicationsService {
     }
   }
 
-  async approve(actor: StaffPlatformUser, id: number) {
+  async approve(actor: HrActor, id: number) {
     const institute_id = requireInstituteId(actor.institute_id);
-    const application = await this.findOne(institute_id, id);
+    const application = await this.findOne(institute_id, id, viaStaff(actor));
+    if (application.staff?.branch_id) await this.branchGate.assertWritable(application.staff.branch_id); // a closed branch is read-only
     this.assertPending(application);
 
     const year = application.from_date.getUTCFullYear();
@@ -251,9 +258,10 @@ export class LeaveApplicationsService {
     return updated;
   }
 
-  async reject(actor: StaffPlatformUser, id: number, dto: DecideLeaveApplicationDto) {
+  async reject(actor: HrActor, id: number, dto: DecideLeaveApplicationDto) {
     const institute_id = requireInstituteId(actor.institute_id);
-    const application = await this.findOne(institute_id, id);
+    const application = await this.findOne(institute_id, id, viaStaff(actor));
+    if (application.staff?.branch_id) await this.branchGate.assertWritable(application.staff.branch_id); // a closed branch is read-only
     this.assertPending(application);
 
     const updated = await this.prisma.leaveApplication.update({
@@ -290,9 +298,10 @@ export class LeaveApplicationsService {
   }
 
   /** Cancel a pending application, or an approved one that hasn't started yet (reverses the balance deduction). */
-  async cancel(actor: StaffPlatformUser, id: number) {
+  async cancel(actor: HrActor, id: number) {
     const institute_id = requireInstituteId(actor.institute_id);
-    const application = await this.findOne(institute_id, id);
+    const application = await this.findOne(institute_id, id, viaStaff(actor));
+    if (application.staff?.branch_id) await this.branchGate.assertWritable(application.staff.branch_id); // a closed branch is read-only
 
     if (application.status === 'rejected' || application.status === 'cancelled') {
       throw new BusinessException(

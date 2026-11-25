@@ -22,15 +22,18 @@ import { StaffPermissionsGuard } from '../auth/staff-permissions.guard';
 import { RequirePermission } from '../auth/require-permissions.decorator';
 import { StaffUser } from '../auth/staff-user.decorator';
 import type { StaffPlatformUser } from '../auth/staff-auth.service';
+import { PlatformOrLegacyGuard } from '../../platform-auth/platform-or-legacy.guard';
+import { RequirePlatformPermission } from '../../platform-auth/require-platform-permission';
 
 @ApiTags('Staff / Leave Types')
 @ApiBearerAuth()
-@UseGuards(StaffJwtGuard, StaffInstituteAdminViewOnlyGuard, StaffPermissionsGuard)
+@UseGuards(PlatformOrLegacyGuard(StaffJwtGuard, StaffInstituteAdminViewOnlyGuard, StaffPermissionsGuard))
 @Controller('api/staff/leave-types')
 export class LeaveTypesController {
   constructor(private readonly svc: LeaveTypesService) {}
 
   @Post()
+  @RequirePlatformPermission('erp.hr.config.manage', { scope: 'all' })
   @RequirePermission({ resource: 'leave_types', action: 'create' })
   @ApiOperation({ summary: 'Create a leave type' })
   create(@StaffUser() actor: StaffPlatformUser, @Body() dto: CreateLeaveTypeDto) {
@@ -38,6 +41,7 @@ export class LeaveTypesController {
   }
 
   @Get()
+  @RequirePlatformPermission('erp.hr.leave.view', { scope: 'branch', anyBranch: true })
   @RequirePermission({ resource: 'leave_types', action: 'read' })
   @ApiOperation({ summary: 'List leave types' })
   @ApiQuery({ name: 'include_inactive', required: false, type: Boolean })
@@ -49,6 +53,7 @@ export class LeaveTypesController {
   }
 
   @Get(':id')
+  @RequirePlatformPermission('erp.hr.leave.view', { scope: 'branch', anyBranch: true })
   @RequirePermission({ resource: 'leave_types', action: 'read' })
   @ApiOperation({ summary: 'Get a leave type by id' })
   @ApiParam({ name: 'id', example: 1 })
@@ -57,6 +62,7 @@ export class LeaveTypesController {
   }
 
   @Patch(':id')
+  @RequirePlatformPermission('erp.hr.config.manage', { scope: 'all' })
   @RequirePermission({ resource: 'leave_types', action: 'update' })
   @ApiOperation({ summary: 'Update a leave type' })
   @ApiParam({ name: 'id', example: 1 })
@@ -69,6 +75,7 @@ export class LeaveTypesController {
   }
 
   @Delete(':id')
+  @RequirePlatformPermission('erp.hr.config.manage', { scope: 'all' })
   @RequirePermission({ resource: 'leave_types', action: 'delete' })
   @ApiOperation({ summary: 'Deactivate a leave type (soft delete; past balances are kept)' })
   @ApiParam({ name: 'id', example: 1 })

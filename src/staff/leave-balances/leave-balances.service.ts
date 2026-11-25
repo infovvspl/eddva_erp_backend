@@ -3,6 +3,7 @@ import { StaffType } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { requireInstituteId } from '../../common/utils/require-institute.util';
 import { QueryLeaveBalanceDto } from './dto/query-leave-balance.dto';
+import type { Where } from '../../platform-auth/scope-filter';
 
 interface BalanceKey {
   staff_id: number;
@@ -31,10 +32,11 @@ export class LeaveBalancesService {
     return new Date().getUTCFullYear();
   }
 
-  async findAll(instituteId: string, query: QueryLeaveBalanceDto) {
+  /** `scope` is the caller's branch filter through the staff member (`viaStaff`); omitted for a module login (whole institute). */
+  async findAll(instituteId: string, query: QueryLeaveBalanceDto, scope: Where = {}) {
     return this.prisma.leaveBalance.findMany({
       where: {
-        institute_id: requireInstituteId(instituteId),
+        AND: [{ institute_id: requireInstituteId(instituteId) }, scope],
         staff_id: query.staff_id,
         year: query.year ?? this.currentYear(),
       },
@@ -43,10 +45,11 @@ export class LeaveBalancesService {
     });
   }
 
-  async findForStaff(instituteId: string, staffId: number, year?: number) {
+  /** `scope` is the caller's branch filter on the staff member (`staffScopeOf`); a staff member outside it is a 404. */
+  async findForStaff(instituteId: string, staffId: number, year?: number, scope: Where = {}) {
     const institute_id = requireInstituteId(instituteId);
     const staff = await this.prisma.staffMember.findFirst({
-      where: { staff_id: staffId, institute_id },
+      where: { AND: [{ staff_id: staffId, institute_id }, scope] },
     });
     if (!staff) throw new NotFoundException(`Staff member #${staffId} not found`);
 

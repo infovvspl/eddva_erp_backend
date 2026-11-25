@@ -1,4 +1,4 @@
-import { CanActivate, ExecutionContext, Inject, Injectable, Logger, Type, UnauthorizedException, mixin } from '@nestjs/common';
+import { CanActivate, ExecutionContext, Inject, Injectable, Logger, Type, UnauthorizedException } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
 import { decodeProtectedHeader } from 'jose';
 import { Observable, isObservable, lastValueFrom } from 'rxjs';
@@ -52,6 +52,9 @@ async function settle(result: boolean | Promise<boolean> | Observable<boolean>):
  *
  * Not wired onto any existing controller in WP3b (see README.md); it is built and tested here so WP3d can do the wiring.
  */
+/** Nest keys a guard by its class name, so each guard built here needs its own name (Nest's `mixin()` does this with a random id, which hides what the guard is). */
+let guardCounter = 0;
+
 export function PlatformOrLegacyGuard(...legacyGuards: Type<CanActivate>[]): Type<CanActivate> {
   @Injectable()
   class PlatformOrLegacyGuardMixin implements CanActivate {
@@ -93,5 +96,6 @@ export function PlatformOrLegacyGuard(...legacyGuards: Type<CanActivate>[]): Typ
       return this.legacy;
     }
   }
-  return mixin(PlatformOrLegacyGuardMixin);
+  Object.defineProperty(PlatformOrLegacyGuardMixin, 'name', { value: `PlatformOrLegacyGuardMixin_${++guardCounter}` });
+  return PlatformOrLegacyGuardMixin;
 }

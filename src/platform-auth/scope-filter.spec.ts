@@ -190,16 +190,16 @@ describe('scopeFilter', () => {
       for (const owner of layout.ownerFields) expect(fields!.has(owner)).toBe(true);
     });
 
-    it('covers exactly the 29 tables (Front Office, Admission, student fees) that carry both institute_id and branch_id', () => {
+    it('covers exactly the 30 tables (Front Office, Admission, student fees, staff) that carry both institute_id and branch_id', () => {
       const withBoth = Prisma.dmmf.datamodel.models.filter((m) => m.fields.some((f) => f.name === 'institute_id') && m.fields.some((f) => f.name === 'branch_id')).map((m) => m.name);
       expect(Object.keys(MODEL_SCOPES).sort()).toEqual(withBoth.sort());
-      expect(withBoth).toHaveLength(29);
+      expect(withBoth).toHaveLength(30);
     });
 
     it('owner columns are exactly the tables that have a created_by column', () => {
       const withCreatedBy = Object.keys(MODEL_SCOPES).filter((n) => models.get(n)!.has('created_by'));
       expect(Object.entries(MODEL_SCOPES).filter(([, l]) => l.ownerFields.length > 0).map(([n]) => n).sort()).toEqual(withCreatedBy.sort());
-      expect(withCreatedBy).toHaveLength(13);
+      expect(withCreatedBy).toHaveLength(14);
     });
 
     it('created_by is a text column (it can hold lms_coaching:<uuid>)', () => {

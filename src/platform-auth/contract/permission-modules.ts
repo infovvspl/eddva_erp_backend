@@ -84,6 +84,74 @@ export const PERMISSION_MODULES: Record<string, { module: string; scopes: string
       "all"
     ]
   },
+  "erp.hr.member.view": {
+    "module": "erp.hr",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.hr.member.manage": {
+    "module": "erp.hr",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.hr.leave.view": {
+    "module": "erp.hr",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.hr.leave.apply": {
+    "module": "erp.hr",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.hr.leave.decide": {
+    "module": "erp.hr",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.hr.salary.view": {
+    "module": "erp.hr",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.hr.salary.manage": {
+    "module": "erp.hr",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.hr.payroll.view": {
+    "module": "erp.hr",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.hr.payroll.run": {
+    "module": "erp.hr",
+    "scopes": [
+      "all"
+    ]
+  },
+  "erp.hr.config.manage": {
+    "module": "erp.hr",
+    "scopes": [
+      "all"
+    ]
+  },
   "lms.sample.view": {
     "module": "lms.core",
     "scopes": [

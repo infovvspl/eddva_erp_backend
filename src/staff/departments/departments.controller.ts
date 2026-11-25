@@ -20,15 +20,18 @@ import { StaffPermissionsGuard } from '../auth/staff-permissions.guard';
 import { RequirePermission } from '../auth/require-permissions.decorator';
 import { StaffUser } from '../auth/staff-user.decorator';
 import type { StaffPlatformUser } from '../auth/staff-auth.service';
+import { PlatformOrLegacyGuard } from '../../platform-auth/platform-or-legacy.guard';
+import { RequirePlatformPermission } from '../../platform-auth/require-platform-permission';
 
 @ApiTags('Staff / Departments')
 @ApiBearerAuth()
-@UseGuards(StaffJwtGuard, StaffInstituteAdminViewOnlyGuard, StaffPermissionsGuard)
+@UseGuards(PlatformOrLegacyGuard(StaffJwtGuard, StaffInstituteAdminViewOnlyGuard, StaffPermissionsGuard))
 @Controller('api/staff/departments')
 export class DepartmentsController {
   constructor(private readonly svc: DepartmentsService) {}
 
   @Post()
+  @RequirePlatformPermission('erp.hr.config.manage', { scope: 'all' })
   @RequirePermission({ resource: 'departments', action: 'create' })
   @ApiOperation({ summary: 'Create a staff department' })
   create(@StaffUser() actor: StaffPlatformUser, @Body() dto: CreateStaffDepartmentDto) {
@@ -36,6 +39,7 @@ export class DepartmentsController {
   }
 
   @Get()
+  @RequirePlatformPermission('erp.hr.member.view', { scope: 'branch', anyBranch: true })
   @RequirePermission({ resource: 'departments', action: 'read' })
   @ApiOperation({ summary: 'List staff departments' })
   @ApiQuery({ name: 'search', required: false })
@@ -44,6 +48,7 @@ export class DepartmentsController {
   }
 
   @Get(':id')
+  @RequirePlatformPermission('erp.hr.member.view', { scope: 'branch', anyBranch: true })
   @RequirePermission({ resource: 'departments', action: 'read' })
   @ApiOperation({ summary: 'Get a department by id' })
   @ApiParam({ name: 'id', example: 1 })
@@ -52,6 +57,7 @@ export class DepartmentsController {
   }
 
   @Patch(':id')
+  @RequirePlatformPermission('erp.hr.config.manage', { scope: 'all' })
   @RequirePermission({ resource: 'departments', action: 'update' })
   @ApiOperation({ summary: 'Update a department' })
   @ApiParam({ name: 'id', example: 1 })
@@ -64,6 +70,7 @@ export class DepartmentsController {
   }
 
   @Delete(':id')
+  @RequirePlatformPermission('erp.hr.config.manage', { scope: 'all' })
   @RequirePermission({ resource: 'departments', action: 'delete' })
   @ApiOperation({ summary: 'Delete a department with no staff members' })
   @ApiParam({ name: 'id', example: 1 })

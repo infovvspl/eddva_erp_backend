@@ -86,17 +86,19 @@ suite('tenancy against a real PostgreSQL', () => {
       expect(fk[0].n).toBe(1);
     });
 
-    it('added a nullable branch_id and an (institute_id, branch_id) index to exactly the 27 Front Office / Admission tables with an institute_id', async () => {
+    it('added a nullable branch_id and an (institute_id, branch_id) index to exactly the 27 Front Office / Admission tables, the 2 student-fee tables and staff_members (30 in all)', async () => {
       const cols = await prisma.$queryRawUnsafe<{ table_name: string; is_nullable: string; data_type: string }[]>(
         `SELECT table_name, is_nullable, data_type FROM information_schema.columns WHERE table_schema=current_schema() AND column_name='branch_id' ORDER BY 1`,
       );
-      expect(cols).toHaveLength(27);
+      expect(cols).toHaveLength(30);
       expect(cols.every((c) => c.is_nullable === 'YES' && c.data_type === 'text')).toBe(true);
-      expect(cols.every((c) => /^(front_office|admission)_/.test(c.table_name))).toBe(true);
+      const MODULE_TABLES = ['fee_students', 'fee_payments_classwise', 'staff_members']; // branch-wise Fees, Staff / HR
+      expect(cols.filter((c) => /^(front_office|admission)_/.test(c.table_name))).toHaveLength(27);
+      expect(cols.filter((c) => !/^(front_office|admission)_/.test(c.table_name)).map((c) => c.table_name).sort()).toEqual([...MODULE_TABLES].sort());
       const idx = await prisma.$queryRawUnsafe<{ n: number }[]>(
         `SELECT count(*)::int n FROM pg_indexes WHERE schemaname=current_schema() AND indexdef LIKE '%(institute_id, branch_id)%'`,
       );
-      expect(idx[0].n).toBe(27);
+      expect(idx[0].n).toBe(30);
     });
 
     it('existing rows are untouched: a row inserted the old way has branch_id NULL', async () => {

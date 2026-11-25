@@ -31,6 +31,7 @@ suite('ERP staff from the LMS (real database)', () => {
       {} as never,
       { ensureBalancesForStaffMember: ensure } as never,
       {} as never,
+      { assertWritable: jest.fn() } as never,
     );
   });
   afterAll(async () => {

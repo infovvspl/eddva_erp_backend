@@ -2,9 +2,9 @@
 # scripts/sync-contract-files.cjs when the contract changes.
 source: eddva-contracts
 branch: feature/erp-branch-scope
-commit: ce436eace7f65c392d27d68e8ccb61d06278fbf5
-short: ce436ea
-subject: contracts: erp.fees permission keys (student view/manage, payment view/record, report view, config manage) and their role-template grants
+commit: 93eb2b1aed6c2831119b8760b40f38831a0b41a3
+short: 93eb2b1
+subject: contracts: erp.hr permission keys (member, leave, salary, payroll, config) and their role-template grants
 copied: 2026-11-25
 files:
   permission-modules.ts: permissions.yaml, the module and the allowed scopes of every permission key

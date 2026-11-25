@@ -56,6 +56,7 @@ export const MODEL_SCOPES = {
   // The fees keys allow only the scopes `branch` and `all` (no `own`), so neither table needs an owner column here.
   FeeStudent: withoutOwner,
   FeePayment: withoutOwner,
+  StaffMember: withOwner,
 } as const satisfies Record<string, ModelScope>;
 
 export type ScopedModel = keyof typeof MODEL_SCOPES;
