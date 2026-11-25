@@ -92,7 +92,7 @@ suite('tenancy against a real PostgreSQL', () => {
       );
       expect(cols).toHaveLength(34);
       expect(cols.every((c) => c.is_nullable === 'YES' && c.data_type === 'text')).toBe(true);
-      const MODULE_TABLES = ['fee_students', 'fee_payments_classwise', 'staff_members']; // branch-wise Fees, Staff / HR
+      const MODULE_TABLES = ['fee_students', 'fee_payments_classwise', 'staff_members', 'transport_vehicles', 'transport_routes', 'transport_drivers', 'transport_passengers']; // branch-wise Fees, Staff / HR, Transport
       expect(cols.filter((c) => /^(front_office|admission)_/.test(c.table_name))).toHaveLength(27);
       expect(cols.filter((c) => !/^(front_office|admission)_/.test(c.table_name)).map((c) => c.table_name).sort()).toEqual([...MODULE_TABLES].sort());
       const idx = await prisma.$queryRawUnsafe<{ n: number }[]>(
