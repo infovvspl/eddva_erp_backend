@@ -43,6 +43,47 @@ export const PERMISSION_MODULES: Record<string, { module: string; scopes: string
       "all"
     ]
   },
+  "erp.fees.student.view": {
+    "module": "erp.fees",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.fees.student.manage": {
+    "module": "erp.fees",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.fees.payment.view": {
+    "module": "erp.fees",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.fees.payment.record": {
+    "module": "erp.fees",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.fees.report.view": {
+    "module": "erp.fees",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.fees.config.manage": {
+    "module": "erp.fees",
+    "scopes": [
+      "all"
+    ]
+  },
   "lms.sample.view": {
     "module": "lms.core",
     "scopes": [

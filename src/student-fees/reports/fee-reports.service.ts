@@ -1,19 +1,21 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import { requireInstituteId } from '../../common/utils/require-institute.util';
+import { FeeActor, scopeOf } from '../common/fee-actor';
 
 @Injectable()
 export class FeeReportsService {
   constructor(private readonly prisma: PrismaService) {}
 
   /** Per class, for one academic year: how much is required (per-student fee x active students), how much has been collected, and the balance. */
-  async classWise(instituteId: string, academicYear: string) {
-    const institute_id = requireInstituteId(instituteId);
+  async classWise(actor: FeeActor, academicYear: string) {
+    const institute_id = requireInstituteId(actor.institute_id);
 
     const classes = await this.prisma.feeClass.findMany({
       where: { institute_id, academic_year: academicYear },
       include: {
-        _count: { select: { students: { where: { status: 'active' } } } },
+        // only the students this user may see: a branch user's report covers their branch
+        _count: { select: { students: { where: { AND: [{ status: 'active' as const }, scopeOf(actor, 'FeeStudent')] } } } },
         fee_structures: true,
       },
       orderBy: { name: 'asc' },
@@ -26,7 +28,7 @@ export class FeeReportsService {
         const required = perStudentRequired * activeStudents;
 
         const collectedAgg = await this.prisma.feePayment.aggregate({
-          where: { institute_id, structure: { class_id: cls.class_id, academic_year: academicYear } },
+          where: { AND: [{ institute_id, structure: { class_id: cls.class_id, academic_year: academicYear } }, scopeOf(actor, 'FeePayment')] },
           _sum: { amount_paid: true },
         });
         const collected = Number(collectedAgg._sum.amount_paid ?? 0);

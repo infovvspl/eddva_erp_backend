@@ -2,7 +2,7 @@
  * How each table that scopeFilter() can filter is laid out: which column holds the institute, which holds the branch, and
  * which hold the person who owns the row (for the `own` scope).
  *
- * These are the 27 Front Office and Admission tables that carry both `institute_id` and `branch_id`. A spec reads the Prisma
+ * These are the 27 Front Office and Admission tables, and the 2 student-fees tables, that carry both `institute_id` and `branch_id`. A spec reads the Prisma
  * schema and fails if this table and the schema disagree (a model gains or loses a column, or a new one appears), so a
  * filter can never name a column that is not there.
  *
@@ -52,6 +52,10 @@ export const MODEL_SCOPES = {
   AdmissionDynamicRole: withoutOwner,
   AdmissionUserDynamicRole: withoutOwner,
   AdmissionSsoSession: withoutOwner,
+  // Student fees (branch-wise, 24 Nov 2026). Classes and fee structures carry no branch: they are institute-wide settings.
+  // The fees keys allow only the scopes `branch` and `all` (no `own`), so neither table needs an owner column here.
+  FeeStudent: withoutOwner,
+  FeePayment: withoutOwner,
 } as const satisfies Record<string, ModelScope>;
 
 export type ScopedModel = keyof typeof MODEL_SCOPES;

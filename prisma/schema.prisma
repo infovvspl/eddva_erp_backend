@@ -6270,12 +6270,15 @@ model FeeStudent {
   guardian_name    String?
   guardian_contact String?
   status           FeeStudentStatus @default(active)
+  /// The ERP branch (erp_branches.id) this student belongs to; NULL = the whole institute (every row from before branch-wise fees).
+  branch_id        String?
   created_at       DateTime         @default(now())
   updated_at       DateTime         @updatedAt
 
   payments FeePayment[]
 
   @@index([institute_id, class_id])
+  @@index([institute_id, branch_id])
   @@map("fee_students")
 }
 
@@ -6319,11 +6322,14 @@ model FeePayment {
   transaction_ref String?
   receipt_number  String
   recorded_by     String?
+  /// The branch of the student when the payment was recorded (never changes afterwards); NULL = the whole institute.
+  branch_id       String?
   created_at      DateTime       @default(now())
 
   @@unique([institute_id, receipt_number])
   @@index([institute_id, student_id])
   @@index([institute_id, structure_id])
+  @@index([institute_id, branch_id])
   @@map("fee_payments_classwise")
 }
 
