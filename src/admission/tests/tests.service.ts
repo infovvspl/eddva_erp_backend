@@ -4,6 +4,8 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { AdmissionPlatformUser } from '../auth/admission-auth.service';
 import { AdmissionAuditService } from '../common/admission-audit.service';
 import { AdmissionLookupService } from '../common/admission-lookup.service';
+import { BranchWriteGate } from '../../platform-auth/branch-write-gate';
+import { AdmActor, admBranchOf, admScopeOf } from '../common/adm-actor';
 import { AdmissionNumberingService } from '../common/admission-numbering.service';
 import { ADM_ENTITY } from '../common/admission-entities';
 import { BusinessException } from '../common/business-exception';
@@ -35,7 +37,15 @@ export class TestsService {
     private readonly numbering: AdmissionNumberingService,
     private readonly audit: AdmissionAuditService,
     private readonly notifications: AdmissionNotificationService,
+    private readonly branchGate: BranchWriteGate,
   ) {}
+
+  /** The test, found only inside the caller's branches (another branch's is a 404); for a change, its branch must be open. */
+  private async scoped(actor: AdmActor, id: number, write = false) {
+    const test = await this.lookup.test(actor.institute_id, id, undefined, admScopeOf(actor, 'AdmissionEntranceTest'));
+    if (write && test.branch_id) await this.branchGate.assertWritable(test.branch_id);
+    return test;
+  }
 
   private assertVenue(mode: string, venue?: string | null) {
     if (mode === 'offline' && !venue?.trim()) {
@@ -48,14 +58,17 @@ export class TestsService {
 
   // ─── Test CRUD ────────────────────────────────────────────────────────────
 
-  async create(actor: AdmissionPlatformUser, dto: CreateEntranceTestDto) {
+  async create(actor: AdmActor, dto: CreateEntranceTestDto) {
     await this.lookup.session(actor.institute_id, dto.session_id);
     await this.lookup.program(actor.institute_id, dto.program_id);
     this.assertVenue(dto.mode, dto.venue);
+    const branch_id = admBranchOf(actor);
+    if (branch_id) await this.branchGate.assertWritable(branch_id);
 
     const test = await this.prisma.admissionEntranceTest.create({
       data: {
         institute_id: actor.institute_id,
+        branch_id,
         name: dto.name,
         session_id: dto.session_id,
         program_id: dto.program_id,
@@ -74,11 +87,11 @@ export class TestsService {
     return test;
   }
 
-  async findAll(instituteId: string, query: QueryEntranceTestDto) {
+  async findAll(actor: AdmActor, query: QueryEntranceTestDto) {
     const { skip, take, page, limit } = parsePagination(query);
     const sortBy = parseSort(query.sortBy, SORT_FIELDS, 'test_date');
-    const where: Prisma.AdmissionEntranceTestWhereInput = {
-      institute_id: instituteId,
+    const base: Prisma.AdmissionEntranceTestWhereInput = {
+      institute_id: actor.institute_id,
       deleted_at: null,
       session_id: query.session_id,
       program_id: query.program_id,
@@ -93,6 +106,7 @@ export class TestsService {
           }
         : {}),
     };
+    const where: Prisma.AdmissionEntranceTestWhereInput = { AND: [base, admScopeOf(actor, 'AdmissionEntranceTest')] };
     const [data, total] = await this.prisma.$transaction([
       this.prisma.admissionEntranceTest.findMany({
         where,
@@ -110,9 +124,9 @@ export class TestsService {
     return { data, pagination: buildMeta(total, page, limit) };
   }
 
-  async findOne(instituteId: string, id: number) {
+  async findOne(actor: AdmActor, id: number) {
     const test = await this.prisma.admissionEntranceTest.findFirst({
-      where: { test_id: id, institute_id: instituteId, deleted_at: null },
+      where: { AND: [{ test_id: id, institute_id: actor.institute_id, deleted_at: null }, admScopeOf(actor, 'AdmissionEntranceTest')] },
       include: {
         session: { select: { session_id: true, name: true } },
         program: { select: { program_id: true, name: true } },
@@ -124,11 +138,11 @@ export class TestsService {
   }
 
   async update(
-    actor: AdmissionPlatformUser,
+    actor: AdmActor,
     id: number,
     dto: UpdateEntranceTestDto,
   ) {
-    const existing = await this.lookup.test(actor.institute_id, id);
+    const existing = await this.scoped(actor, id, true);
     const moving =
       (dto.session_id && dto.session_id !== existing.session_id) ||
       (dto.program_id && dto.program_id !== existing.program_id);
@@ -198,11 +212,11 @@ export class TestsService {
    * never be left behind.
    */
   async register(
-    actor: AdmissionPlatformUser,
+    actor: AdmActor,
     testId: number,
     dto: RegisterApplicantsDto,
   ) {
-    const test = await this.lookup.test(actor.institute_id, testId);
+    const test = await this.scoped(actor, testId, true);
 
     const created = await this.prisma.$transaction(async (tx) => {
       const applications = await tx.admissionApplication.findMany({
@@ -210,6 +224,7 @@ export class TestsService {
           application_id: { in: dto.application_ids },
           institute_id: actor.institute_id,
           deleted_at: null,
+          AND: [admScopeOf(actor, 'AdmissionApplication')],
         },
         include: {
           applicant: { select: { name: true, email: true, phone: true } },
@@ -228,6 +243,8 @@ export class TestsService {
         if (!app) problems.push({ application_id: id, reason: 'NOT_FOUND' });
         else if (alreadyRegistered.has(id))
           problems.push({ application_id: id, reason: 'ALREADY_REGISTERED' });
+        else if (actor.platform && test.branch_id && app.branch_id !== test.branch_id)
+          problems.push({ application_id: id, reason: 'DIFFERENT_BRANCH' });
         else if (
           app.program_id !== test.program_id ||
           app.session_id !== test.session_id
@@ -330,8 +347,8 @@ export class TestsService {
     return created.registrations;
   }
 
-  async listRegistrations(instituteId: string, testId: number) {
-    await this.lookup.test(instituteId, testId);
+  async listRegistrations(actor: AdmActor, testId: number) {
+    await this.scoped(actor, testId);
     return this.prisma.admissionTestRegistration.findMany({
       where: { test_id: testId },
       include: {
@@ -349,12 +366,12 @@ export class TestsService {
   }
 
   async updateRegistration(
-    actor: AdmissionPlatformUser,
+    actor: AdmActor,
     testId: number,
     registrationId: number,
     dto: UpdateRegistrationDto,
   ) {
-    await this.lookup.test(actor.institute_id, testId);
+    await this.scoped(actor, testId, true);
     if (dto.status === 'registered') {
       throw new BusinessException(
         'INVALID_STATUS',
@@ -404,11 +421,11 @@ export class TestsService {
    * skips), highest marks first. Rank stays null until a result exists.
    */
   async recordResults(
-    actor: AdmissionPlatformUser,
+    actor: AdmActor,
     testId: number,
     dto: RecordResultsDto,
   ) {
-    const test = await this.lookup.test(actor.institute_id, testId);
+    const test = await this.scoped(actor, testId, true);
     const ids = dto.results.map((r) => r.application_id);
     if (new Set(ids).size !== ids.length) {
       throw new BusinessException(
@@ -521,11 +538,11 @@ export class TestsService {
         },
       });
     }
-    return this.getResults(actor.institute_id, testId);
+    return this.getResults(actor, testId);
   }
 
-  async getResults(instituteId: string, testId: number) {
-    await this.lookup.test(instituteId, testId);
+  async getResults(actor: AdmActor, testId: number) {
+    await this.scoped(actor, testId);
     return this.prisma.admissionTestResult.findMany({
       where: { test_id: testId },
       include: {

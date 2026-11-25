@@ -20,6 +20,9 @@ import { AdmissionInstituteAdminViewOnlyGuard } from '../auth/admission-institut
 import { AdmissionPermissionsGuard } from '../auth/admission-permissions.guard';
 import { RequirePermission } from '../auth/require-permissions.decorator';
 import { AdmissionUser } from '../auth/admission-user.decorator';
+import type { AdmActor } from '../common/adm-actor';
+import { PlatformOrLegacyGuard } from '../../platform-auth/platform-or-legacy.guard';
+import { RequirePlatformPermission } from '../../platform-auth/require-platform-permission';
 import type { AdmissionPlatformUser } from '../auth/admission-auth.service';
 import { TestsService } from './tests.service';
 import {
@@ -34,9 +37,11 @@ import {
 @ApiTags('Admission / Entrance Tests')
 @ApiBearerAuth()
 @UseGuards(
-  AdmissionJwtGuard,
-  AdmissionInstituteAdminViewOnlyGuard,
-  AdmissionPermissionsGuard,
+  PlatformOrLegacyGuard(
+    AdmissionJwtGuard,
+    AdmissionInstituteAdminViewOnlyGuard,
+    AdmissionPermissionsGuard,
+  ),
 )
 @Controller('api/admission/tests')
 export class TestsController {
@@ -45,8 +50,9 @@ export class TestsController {
   @Post()
   @RequirePermission({ resource: 'tests', action: 'create' })
   @ApiOperation({ summary: 'Create an entrance test' })
+  @RequirePlatformPermission('erp.admission.test.manage', { scope: 'branch', branchFrom: { body: 'branch_id' }, anyBranch: true })
   create(
-    @AdmissionUser() user: AdmissionPlatformUser,
+    @AdmissionUser() user: AdmActor,
     @Body() dto: CreateEntranceTestDto,
   ) {
     return this.svc.create(user, dto);
@@ -55,11 +61,12 @@ export class TestsController {
   @Get()
   @RequirePermission({ resource: 'tests', action: 'read' })
   @ApiOperation({ summary: 'List/search/filter/paginate entrance tests' })
+  @RequirePlatformPermission('erp.admission.test.view', { scope: 'branch', anyBranch: true })
   findAll(
-    @AdmissionUser() user: AdmissionPlatformUser,
+    @AdmissionUser() user: AdmActor,
     @Query() query: QueryEntranceTestDto,
   ) {
-    return this.svc.findAll(user.institute_id, query);
+    return this.svc.findAll(user, query);
   }
 
   @Get(':id')
@@ -68,19 +75,21 @@ export class TestsController {
     summary: 'Get an entrance test with registration/result counts',
   })
   @ApiParam({ name: 'id', example: 1 })
+  @RequirePlatformPermission('erp.admission.test.view', { scope: 'branch', anyBranch: true })
   findOne(
-    @AdmissionUser() user: AdmissionPlatformUser,
+    @AdmissionUser() user: AdmActor,
     @Param('id', ParseIntPipe) id: number,
   ) {
-    return this.svc.findOne(user.institute_id, id);
+    return this.svc.findOne(user, id);
   }
 
   @Patch(':id')
   @RequirePermission({ resource: 'tests', action: 'update' })
   @ApiOperation({ summary: 'Update an entrance test' })
   @ApiParam({ name: 'id', example: 1 })
+  @RequirePlatformPermission('erp.admission.test.manage', { scope: 'branch', anyBranch: true })
   update(
-    @AdmissionUser() user: AdmissionPlatformUser,
+    @AdmissionUser() user: AdmActor,
     @Param('id', ParseIntPipe) id: number,
     @Body() dto: UpdateEntranceTestDto,
   ) {
@@ -94,8 +103,9 @@ export class TestsController {
       'Register applications for the test and issue unique hall tickets (all-or-nothing batch). Optional stage — applications are never required to sit a test',
   })
   @ApiParam({ name: 'id', example: 1 })
+  @RequirePlatformPermission('erp.admission.test.register', { scope: 'branch', anyBranch: true })
   register(
-    @AdmissionUser() user: AdmissionPlatformUser,
+    @AdmissionUser() user: AdmActor,
     @Param('id', ParseIntPipe) id: number,
     @Body() dto: RegisterApplicantsDto,
   ) {
@@ -106,11 +116,12 @@ export class TestsController {
   @RequirePermission({ resource: 'tests', action: 'read' })
   @ApiOperation({ summary: 'Registrations (hall tickets) for a test' })
   @ApiParam({ name: 'id', example: 1 })
+  @RequirePlatformPermission('erp.admission.test.view', { scope: 'branch', anyBranch: true })
   listRegistrations(
-    @AdmissionUser() user: AdmissionPlatformUser,
+    @AdmissionUser() user: AdmActor,
     @Param('id', ParseIntPipe) id: number,
   ) {
-    return this.svc.listRegistrations(user.institute_id, id);
+    return this.svc.listRegistrations(user, id);
   }
 
   @Patch(':id/registrations/:registrationId')
@@ -118,8 +129,9 @@ export class TestsController {
   @ApiOperation({ summary: 'Mark an applicant appeared / absent' })
   @ApiParam({ name: 'id', example: 1 })
   @ApiParam({ name: 'registrationId', example: 1 })
+  @RequirePlatformPermission('erp.admission.test.register', { scope: 'branch', anyBranch: true })
   updateRegistration(
-    @AdmissionUser() user: AdmissionPlatformUser,
+    @AdmissionUser() user: AdmActor,
     @Param('id', ParseIntPipe) id: number,
     @Param('registrationId', ParseIntPipe) registrationId: number,
     @Body() dto: UpdateRegistrationDto,
@@ -134,8 +146,9 @@ export class TestsController {
       'Record or correct marks for registered applicants; ranks are recomputed for the whole test',
   })
   @ApiParam({ name: 'id', example: 1 })
+  @RequirePlatformPermission('erp.admission.test.results', { scope: 'branch', anyBranch: true })
   recordResults(
-    @AdmissionUser() user: AdmissionPlatformUser,
+    @AdmissionUser() user: AdmActor,
     @Param('id', ParseIntPipe) id: number,
     @Body() dto: RecordResultsDto,
   ) {
@@ -146,10 +159,11 @@ export class TestsController {
   @RequirePermission({ resource: 'tests', action: 'read' })
   @ApiOperation({ summary: 'Results for a test, best rank first' })
   @ApiParam({ name: 'id', example: 1 })
+  @RequirePlatformPermission('erp.admission.test.view', { scope: 'branch', anyBranch: true })
   getResults(
-    @AdmissionUser() user: AdmissionPlatformUser,
+    @AdmissionUser() user: AdmActor,
     @Param('id', ParseIntPipe) id: number,
   ) {
-    return this.svc.getResults(user.institute_id, id);
+    return this.svc.getResults(user, id);
   }
 }

@@ -43,6 +43,15 @@ export class MeritEntryDto {
 }
 
 export class CreateMeritListDto {
+  @ApiPropertyOptional({
+    description:
+      'Which branch this is for. Needed only when your role covers more than one branch; otherwise it is your branch.',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  branch_id?: string;
+
   @ApiPropertyOptional({ example: 'Round 1' })
   @IsOptional()
   @IsString()

@@ -22,6 +22,9 @@ import {
   RequirePermissions,
 } from '../auth/require-permissions.decorator';
 import { AdmissionUser } from '../auth/admission-user.decorator';
+import type { AdmActor } from '../common/adm-actor';
+import { PlatformOrLegacyGuard } from '../../platform-auth/platform-or-legacy.guard';
+import { RequirePlatformPermission } from '../../platform-auth/require-platform-permission';
 import type { AdmissionPlatformUser } from '../auth/admission-auth.service';
 import {
   AdmissionReportQueryDto,
@@ -33,9 +36,11 @@ import { ReportsService } from './reports.service';
 @ApiTags('Admission / Reports')
 @ApiBearerAuth()
 @UseGuards(
-  AdmissionJwtGuard,
-  AdmissionInstituteAdminViewOnlyGuard,
-  AdmissionPermissionsGuard,
+  PlatformOrLegacyGuard(
+    AdmissionJwtGuard,
+    AdmissionInstituteAdminViewOnlyGuard,
+    AdmissionPermissionsGuard,
+  ),
 )
 @Controller('api/admission/reports')
 export class ReportsController {
@@ -47,11 +52,12 @@ export class ReportsController {
     summary:
       'Funnel conversion (enquiries → applications → assessed → shortlisted → offers → accepted → fee paid → confirmed) by program and enquiry source',
   })
+  @RequirePlatformPermission('erp.admission.report.view', { scope: 'branch', anyBranch: true })
   funnel(
-    @AdmissionUser() user: AdmissionPlatformUser,
+    @AdmissionUser() user: AdmActor,
     @Query() query: AdmissionReportQueryDto,
   ) {
-    return this.svc.funnel(user.institute_id, query);
+    return this.svc.funnel(user, query);
   }
 
   @Get('seats')
@@ -60,11 +66,12 @@ export class ReportsController {
     summary:
       'Seat status per program and session: total, offered, accepted, confirmed, available',
   })
+  @RequirePlatformPermission('erp.admission.report.view', { scope: 'branch', anyBranch: true })
   seats(
-    @AdmissionUser() user: AdmissionPlatformUser,
+    @AdmissionUser() user: AdmActor,
     @Query() query: AdmissionReportQueryDto,
   ) {
-    return this.svc.seats(user.institute_id, query);
+    return this.svc.seats(user, query);
   }
 
   @Get('offers')
@@ -73,11 +80,12 @@ export class ReportsController {
     summary:
       'Offers issued / accepted / declined / expired, by program and session',
   })
+  @RequirePlatformPermission('erp.admission.report.view', { scope: 'branch', anyBranch: true })
   offers(
-    @AdmissionUser() user: AdmissionPlatformUser,
+    @AdmissionUser() user: AdmActor,
     @Query() query: AdmissionReportQueryDto,
   ) {
-    return this.svc.offers(user.institute_id, query);
+    return this.svc.offers(user, query);
   }
 
   @Get('documents')
@@ -86,11 +94,12 @@ export class ReportsController {
     summary:
       'Document verification: pending / verified / rejected by type, applications with open documents, average turnaround',
   })
+  @RequirePlatformPermission('erp.admission.report.view', { scope: 'branch', anyBranch: true })
   documents(
-    @AdmissionUser() user: AdmissionPlatformUser,
+    @AdmissionUser() user: AdmActor,
     @Query() query: AdmissionReportQueryDto,
   ) {
-    return this.svc.documents(user.institute_id, query);
+    return this.svc.documents(user, query);
   }
 
   @Get('admissions')
@@ -99,11 +108,12 @@ export class ReportsController {
     summary:
       'Confirmed admissions with enrollment number, applicant, program and session (paginated)',
   })
+  @RequirePlatformPermission('erp.admission.report.view', { scope: 'branch', anyBranch: true })
   admissions(
-    @AdmissionUser() user: AdmissionPlatformUser,
+    @AdmissionUser() user: AdmActor,
     @Query() query: AdmissionReportQueryDto,
   ) {
-    return this.svc.admissions(user.institute_id, query);
+    return this.svc.admissions(user, query);
   }
 
   @Get(':report/export')
@@ -116,8 +126,9 @@ export class ReportsController {
       'Export any report as CSV (same filters as the JSON endpoint). Requires reports:read and reports:export',
   })
   @ApiParam({ name: 'report', enum: REPORT_NAMES })
+  @RequirePlatformPermission('erp.admission.report.export', { scope: 'branch', anyBranch: true })
   async export(
-    @AdmissionUser() user: AdmissionPlatformUser,
+    @AdmissionUser() user: AdmActor,
     @Param('report') report: string,
     @Query() query: AdmissionReportQueryDto,
     @Res() res: Response,
@@ -128,7 +139,7 @@ export class ReportsController {
       );
     }
     const csv = await this.svc.exportCsv(
-      user.institute_id,
+      user,
       report as ReportName,
       query,
     );

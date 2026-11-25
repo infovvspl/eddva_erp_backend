@@ -26,8 +26,8 @@ import { TestsController } from './tests/tests.controller';
  * accident. Everything else in the module (documents, fees, tests, interviews, merit lists, offers, confirmations, reports, the
  * dashboard, roles, login) stays on the module login only until its slice.
  */
-const WIRED = [EnquiriesController, ApplicantsController, ApplicationsController, ProgramsController, SessionsController, DocumentsController, ApplicationFeesController, InterviewsController, ApplicationOffersController, OffersController, ApplicationConfirmationController, ConfirmationsController, FeeStructuresController, ApplicationPaymentsController, PaymentsController];
-const LEGACY_ONLY = [TestsController, MeritListsController, ReportsController, DashboardController, AdmissionNotificationsController, AdmissionAuthController];
+const WIRED = [TestsController, MeritListsController, ReportsController, DashboardController, AdmissionNotificationsController, EnquiriesController, ApplicantsController, ApplicationsController, ProgramsController, SessionsController, DocumentsController, ApplicationFeesController, InterviewsController, ApplicationOffersController, OffersController, ApplicationConfirmationController, ConfirmationsController, FeeStructuresController, ApplicationPaymentsController, PaymentsController];
+const LEGACY_ONLY = [AdmissionAuthController];
 /** Routes in a wired controller that are deliberately not open to platform tokens yet: pushing a confirmed admission to the LMS runs as the module login. */
 const NOT_YET: string[] = ['ConfirmationsController.syncLms'];
 
@@ -44,7 +44,7 @@ const routesOf = (controllers: Array<new (...a: never[]) => unknown>) =>
 const all = routesOf(WIRED as never);
 const open = all.filter((r) => !NOT_YET.includes(r.id));
 
-describe('Admission routes and platform permissions (enquiries, applicants, applications, and what hangs off an application)', () => {
+describe('Admission routes and platform permissions (the whole module except sign-in, roles and the push to the LMS)', () => {
   it('there are routes to check (the controllers were found)', () => expect(all.length).toBeGreaterThanOrEqual(30));
 
   it.each(open.map((r) => [r.id, r]))('%s asks for a platform permission that exists in the contract and belongs to erp.admission', (_n, r) => {
@@ -67,10 +67,15 @@ describe('Admission routes and platform permissions (enquiries, applicants, appl
     }
   });
 
+  it('the notification log (its rows carry no branch) is read only with a whole-institute grant', () => {
+    const route = all.find((r) => r.id === 'AdmissionNotificationsController.findAll')!;
+    expect(route.req).toMatchObject({ key: 'erp.admission.notification.view', scope: 'all' });
+  });
+
   it('starting an enquiry, an applicant or an application can name a branch; every other route is filtered by branch, never tenant-level by accident', () => {
-    const creates = ['EnquiriesController.create', 'ApplicantsController.create', 'ApplicationsController.create'].map((id) => open.find((r) => r.id === id)!);
+    const creates = ['EnquiriesController.create', 'ApplicantsController.create', 'ApplicationsController.create', 'TestsController.create', 'MeritListsController.create'].map((id) => open.find((r) => r.id === id)!);
     for (const r of creates) expect(r.req).toMatchObject({ branchFrom: { body: 'branch_id' }, anyBranch: true });
-    for (const r of open.filter((x) => !creates.includes(x) && x.controller !== 'ProgramsController' && x.controller !== 'SessionsController' && x.controller !== 'FeeStructuresController')) {
+    for (const r of open.filter((x) => !creates.includes(x) && x.controller !== 'ProgramsController' && x.controller !== 'SessionsController' && x.controller !== 'FeeStructuresController' && x.controller !== 'AdmissionNotificationsController')) {
       expect(r.req!.anyBranch).toBe(true);
       expect(r.req!.scope).toBe('branch');
     }
@@ -79,7 +84,7 @@ describe('Admission routes and platform permissions (enquiries, applicants, appl
   it('reading is never behind a manage key, and changing is never behind a view key', () => {
     for (const r of open) {
       const action = r.req!.key.split('.').pop();
-      if (r.method === 0) expect(['view']).toContain(action); // GET
+      if (r.method === 0) expect(['view', 'export']).toContain(action); // GET (a spreadsheet download is a read)
       else expect(['view']).not.toContain(action);
     }
   });

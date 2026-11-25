@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { toCsv } from '../common/csv.util';
+import { AdmActor, admScopeOf } from '../common/adm-actor';
 import {
   buildDateRange,
   buildMeta,
@@ -58,10 +59,28 @@ const pct = (num: number, den: number) =>
 export class ReportsService {
   constructor(private readonly prisma: PrismaService) {}
 
+  /**
+   * Every count here is taken over applications. For a platform user those are the applications inside their branches; the numbers
+   * come from SQL, so the branch filter is handed to it as the list of those application ids. A module-login user gets null: no
+   * restriction, exactly as before.
+   */
+  private async appIds(actor: AdmActor): Promise<number[] | null> {
+    if (!actor.scope) return null;
+    const rows = await this.prisma.admissionApplication.findMany({
+      where: { AND: [{ institute_id: actor.institute_id, deleted_at: null }, admScopeOf(actor, 'AdmissionApplication')] },
+      select: { application_id: true },
+    });
+    return rows.map((r) => r.application_id);
+  }
+
+  private inIds(alias: string, ids: number[] | null): Prisma.Sql[] {
+    return ids ? [Prisma.sql`${Prisma.raw(alias)}.application_id = ANY(${ids}::int[])`] : [];
+  }
+
   // ─── Funnel ───────────────────────────────────────────────────────────────
 
   /** One row per application with a flag for every funnel stage it has reached. */
-  private applicationFacts(instituteId: string, q: AdmissionReportQueryDto) {
+  private applicationFacts(instituteId: string, q: AdmissionReportQueryDto, appIds: number[] | null) {
     const from = parseDateParam(q.from, 'from');
     const to = parseDateParam(q.to, 'to', true);
     const conds: Prisma.Sql[] = [
@@ -74,6 +93,7 @@ export class ReportsService {
     else if (q.source) conds.push(Prisma.sql`e.source::text = ${q.source}`);
     if (from) conds.push(Prisma.sql`a.application_date >= ${from}`);
     if (to) conds.push(Prisma.sql`a.application_date <= ${to}`);
+    conds.push(...this.inIds('a', appIds));
 
     return Prisma.sql`
       SELECT
@@ -103,13 +123,14 @@ export class ReportsService {
     instituteId: string,
     q: AdmissionReportQueryDto,
     column: 'program_id' | 'source',
+    appIds: number[] | null,
   ) {
     const rows = await this.prisma.$queryRaw<
       Array<
         { key: number | string | null } & Record<keyof FunnelCounts, number>
       >
     >(Prisma.sql`
-      WITH facts AS (${this.applicationFacts(instituteId, q)})
+      WITH facts AS (${this.applicationFacts(instituteId, q, appIds)})
       SELECT
         ${Prisma.raw(column)} AS key,
         COUNT(*)::int AS applications,
@@ -130,13 +151,16 @@ export class ReportsService {
    * → confirmed, with breakdowns by program and by enquiry source. Enquiries have
    * no session, so the session filter narrows the application side only.
    */
-  async funnel(instituteId: string, q: AdmissionReportQueryDto) {
+  async funnel(actor: AdmActor, q: AdmissionReportQueryDto) {
+    const instituteId = actor.institute_id;
+    const appIds = await this.appIds(actor);
     const enquiryWhere: Prisma.AdmissionEnquiryWhereInput = {
       institute_id: instituteId,
       deleted_at: null,
       program_id: q.program_id,
       created_at: buildDateRange(q.from, q.to),
       ...(q.source && q.source !== 'direct' ? { source: q.source } : {}),
+      AND: [admScopeOf(actor, 'AdmissionEnquiry')],
     };
     const includeEnquiries = q.source !== 'direct';
 
@@ -150,12 +174,12 @@ export class ReportsService {
     const enquiryRows: EnquiryGroupRow[] = grouped;
 
     const [byProgramRows, bySourceRows, statusRows] = await Promise.all([
-      this.funnelGroupedBy(instituteId, q, 'program_id'),
-      this.funnelGroupedBy(instituteId, q, 'source'),
+      this.funnelGroupedBy(instituteId, q, 'program_id', appIds),
+      this.funnelGroupedBy(instituteId, q, 'source', appIds),
       this.prisma.$queryRaw<
         Array<{ status: string; count: number }>
       >(Prisma.sql`
-        WITH facts AS (${this.applicationFacts(instituteId, q)})
+        WITH facts AS (${this.applicationFacts(instituteId, q, appIds)})
         SELECT status, COUNT(*)::int AS count FROM facts GROUP BY status
       `),
     ]);
@@ -271,7 +295,13 @@ export class ReportsService {
    * accepted but not yet confirmed; confirmed = confirmed admissions;
    * available = total − offered − accepted − confirmed (same accounting as offer issuing).
    */
-  async seats(instituteId: string, q: AdmissionReportQueryDto) {
+  /**
+   * Seats are an institute-wide capacity: a program's seats are shared by every branch and an offer in one branch uses a seat the
+   * others cannot give away. So this report counts the whole institute for everyone (numbers only, no records), like the seat
+   * figures on an application. Only the institute id is needed.
+   */
+  async seats(actor: Pick<AdmActor, 'institute_id'>, q: AdmissionReportQueryDto) {
+    const instituteId = actor.institute_id;
     const conds: Prisma.Sql[] = [
       Prisma.sql`p.institute_id = ${instituteId}`,
       Prisma.sql`p.deleted_at IS NULL`,
@@ -337,7 +367,9 @@ export class ReportsService {
 
   // ─── Offers ───────────────────────────────────────────────────────────────
 
-  async offers(instituteId: string, q: AdmissionReportQueryDto) {
+  async offers(actor: AdmActor, q: AdmissionReportQueryDto) {
+    const instituteId = actor.institute_id;
+    const appIds = await this.appIds(actor);
     const from = parseDateParam(q.from, 'from');
     const to = parseDateParam(q.to, 'to', true);
     const conds: Prisma.Sql[] = [
@@ -348,6 +380,7 @@ export class ReportsService {
     if (q.program_id) conds.push(Prisma.sql`a.program_id = ${q.program_id}`);
     if (from) conds.push(Prisma.sql`o.offer_date >= ${from}`);
     if (to) conds.push(Prisma.sql`o.offer_date <= ${to}`);
+    conds.push(...this.inIds('a', appIds));
 
     const data = await this.prisma.$queryRaw<
       Array<{
@@ -404,7 +437,9 @@ export class ReportsService {
 
   // ─── Documents ────────────────────────────────────────────────────────────
 
-  async documents(instituteId: string, q: AdmissionReportQueryDto) {
+  async documents(actor: AdmActor, q: AdmissionReportQueryDto) {
+    const instituteId = actor.institute_id;
+    const appIds = await this.appIds(actor);
     const from = parseDateParam(q.from, 'from');
     const to = parseDateParam(q.to, 'to', true);
     const appConds: Prisma.Sql[] = [
@@ -413,6 +448,7 @@ export class ReportsService {
     ];
     if (q.session_id) appConds.push(Prisma.sql`a.session_id = ${q.session_id}`);
     if (q.program_id) appConds.push(Prisma.sql`a.program_id = ${q.program_id}`);
+    appConds.push(...this.inIds('a', appIds));
     const docConds = [...appConds];
     if (from) docConds.push(Prisma.sql`d.uploaded_at >= ${from}`);
     if (to) docConds.push(Prisma.sql`d.uploaded_at <= ${to}`);
@@ -481,7 +517,7 @@ export class ReportsService {
   // ─── Confirmed admissions ─────────────────────────────────────────────────
 
   async admissions(
-    instituteId: string,
+    actor: AdmActor,
     q: AdmissionReportQueryDto,
     forExport = false,
   ) {
@@ -492,8 +528,9 @@ export class ReportsService {
       status: 'confirmed',
       confirmed_date: buildDateRange(q.from, q.to),
       application: {
-        institute_id: instituteId,
+        institute_id: actor.institute_id,
         deleted_at: null,
+        AND: [admScopeOf(actor, 'AdmissionApplication')],
         session_id: q.session_id,
         program_id: q.program_id,
       },
@@ -537,13 +574,13 @@ export class ReportsService {
 
   /** Flat CSV for any report. Same data, same filters, same institute scoping as the JSON endpoint. */
   async exportCsv(
-    instituteId: string,
+    actor: AdmActor,
     report: ReportName,
     q: AdmissionReportQueryDto,
   ): Promise<string> {
     switch (report) {
       case 'funnel': {
-        const f = await this.funnel(instituteId, q);
+        const f = await this.funnel(actor, q);
         return toCsv(
           f.by_program.map((r) => ({
             program: r.program_name,
@@ -559,7 +596,7 @@ export class ReportsService {
         );
       }
       case 'seats': {
-        const s = await this.seats(instituteId, q);
+        const s = await this.seats(actor, q);
         return toCsv(
           s.data.map((r) => ({
             program: r.program_name,
@@ -573,7 +610,7 @@ export class ReportsService {
         );
       }
       case 'offers': {
-        const o = await this.offers(instituteId, q);
+        const o = await this.offers(actor, q);
         return toCsv(
           o.data.map((r) => ({
             program: r.program_name,
@@ -587,7 +624,7 @@ export class ReportsService {
         );
       }
       case 'documents': {
-        const d = await this.documents(instituteId, q);
+        const d = await this.documents(actor, q);
         return toCsv(
           d.by_type.map((r) => ({
             document_type: r.document_type,
@@ -601,7 +638,7 @@ export class ReportsService {
         );
       }
       case 'admissions': {
-        const a = await this.admissions(instituteId, q, true);
+        const a = await this.admissions(actor, q, true);
         return toCsv(a.data);
       }
     }

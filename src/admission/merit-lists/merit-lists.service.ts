@@ -4,6 +4,8 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { AdmissionPlatformUser } from '../auth/admission-auth.service';
 import { AdmissionAuditService } from '../common/admission-audit.service';
 import { AdmissionLookupService } from '../common/admission-lookup.service';
+import { BranchWriteGate } from '../../platform-auth/branch-write-gate';
+import { AdmActor, admBranchOf, admScopeOf } from '../common/adm-actor';
 import { ADM_ENTITY } from '../common/admission-entities';
 import { BusinessException } from '../common/business-exception';
 import { MERIT_ELIGIBLE_STATUSES } from '../common/application-state';
@@ -43,14 +45,16 @@ export class MeritListsService {
     private readonly lookup: AdmissionLookupService,
     private readonly audit: AdmissionAuditService,
     private readonly notifications: AdmissionNotificationService,
+    private readonly branchGate: BranchWriteGate,
   ) {}
 
   private async assertDraft(
-    instituteId: string,
+    actor: AdmActor,
     id: number,
     tx?: Prisma.TransactionClient,
   ) {
-    const list = await this.lookup.meritList(instituteId, id, tx);
+    const list = await this.lookup.meritList(actor.institute_id, id, tx, admScopeOf(actor, 'AdmissionMeritList'));
+    if (list.branch_id) await this.branchGate.assertWritable(list.branch_id);
     if (list.published_date) {
       throw new BusinessException(
         'MERIT_LIST_PUBLISHED',
@@ -65,8 +69,8 @@ export class MeritListsService {
   /** Entries must be unique by application and rank, and reference live applications of the list's program+session. */
   private async validateEntries(
     tx: Prisma.TransactionClient,
-    instituteId: string,
-    list: { program_id: number; session_id: number },
+    actor: AdmActor,
+    list: { program_id: number; session_id: number; branch_id?: string | null },
     entries: MeritEntryDto[],
   ) {
     const apps = new Set<number>();
@@ -90,11 +94,13 @@ export class MeritListsService {
     const found = await tx.admissionApplication.findMany({
       where: {
         application_id: { in: [...apps] },
-        institute_id: instituteId,
+        institute_id: actor.institute_id,
         deleted_at: null,
+        AND: [admScopeOf(actor, 'AdmissionApplication')],
       },
       select: {
         application_id: true,
+        branch_id: true,
         program_id: true,
         session_id: true,
         status: true,
@@ -104,6 +110,8 @@ export class MeritListsService {
     for (const id of apps) {
       const app = byId.get(id);
       if (!app) problems.push({ application_id: id, reason: 'NOT_FOUND' });
+      else if (actor.platform && list.branch_id && app.branch_id !== list.branch_id)
+        problems.push({ application_id: id, reason: 'DIFFERENT_BRANCH' });
       else if (
         app.program_id !== list.program_id ||
         app.session_id !== list.session_id
@@ -127,16 +135,19 @@ export class MeritListsService {
     }
   }
 
-  async create(actor: AdmissionPlatformUser, dto: CreateMeritListDto) {
+  async create(actor: AdmActor, dto: CreateMeritListDto) {
     await this.lookup.session(actor.institute_id, dto.session_id);
     await this.lookup.program(actor.institute_id, dto.program_id);
+    const branch_id = admBranchOf(actor);
+    if (branch_id) await this.branchGate.assertWritable(branch_id);
 
     const list = await this.prisma.$transaction(async (tx) => {
       if (dto.entries?.length)
-        await this.validateEntries(tx, actor.institute_id, dto, dto.entries);
+        await this.validateEntries(tx, actor, { ...dto, branch_id }, dto.entries);
       return tx.admissionMeritList.create({
         data: {
           institute_id: actor.institute_id,
+          branch_id,
           name: dto.name,
           session_id: dto.session_id,
           program_id: dto.program_id,
@@ -156,11 +167,11 @@ export class MeritListsService {
     return list;
   }
 
-  async findAll(instituteId: string, query: QueryMeritListDto) {
+  async findAll(actor: AdmActor, query: QueryMeritListDto) {
     const { skip, take, page, limit } = parsePagination(query);
     const sortBy = parseSort(query.sortBy, SORT_FIELDS, 'created_at');
-    const where: Prisma.AdmissionMeritListWhereInput = {
-      institute_id: instituteId,
+    const base: Prisma.AdmissionMeritListWhereInput = {
+      institute_id: actor.institute_id,
       deleted_at: null,
       session_id: query.session_id,
       program_id: query.program_id,
@@ -168,6 +179,7 @@ export class MeritListsService {
         ? {}
         : { published_date: query.published ? { not: null } : null }),
     };
+    const where: Prisma.AdmissionMeritListWhereInput = { AND: [base, admScopeOf(actor, 'AdmissionMeritList')] };
     const [data, total] = await this.prisma.$transaction([
       this.prisma.admissionMeritList.findMany({
         where,
@@ -185,9 +197,9 @@ export class MeritListsService {
     return { data, pagination: buildMeta(total, page, limit) };
   }
 
-  async findOne(instituteId: string, id: number) {
+  async findOne(actor: AdmActor, id: number) {
     const list = await this.prisma.admissionMeritList.findFirst({
-      where: { merit_list_id: id, institute_id: instituteId, deleted_at: null },
+      where: { AND: [{ merit_list_id: id, institute_id: actor.institute_id, deleted_at: null }, admScopeOf(actor, 'AdmissionMeritList')] },
       include: {
         session: { select: { session_id: true, name: true } },
         program: {
@@ -213,11 +225,11 @@ export class MeritListsService {
   }
 
   async update(
-    actor: AdmissionPlatformUser,
+    actor: AdmActor,
     id: number,
     dto: UpdateMeritListDto,
   ) {
-    await this.assertDraft(actor.institute_id, id);
+    await this.assertDraft(actor, id);
     const updated = await this.prisma.admissionMeritList.update({
       where: { merit_list_id: id },
       data: { name: dto.name, criteria_description: dto.criteria_description },
@@ -232,13 +244,13 @@ export class MeritListsService {
   }
 
   async replaceEntries(
-    actor: AdmissionPlatformUser,
+    actor: AdmActor,
     id: number,
     dto: ReplaceMeritEntriesDto,
   ) {
     const entries = await this.prisma.$transaction(async (tx) => {
-      const list = await this.assertDraft(actor.institute_id, id, tx);
-      await this.validateEntries(tx, actor.institute_id, list, dto.entries);
+      const list = await this.assertDraft(actor, id, tx);
+      await this.validateEntries(tx, actor, list, dto.entries);
       await tx.admissionMeritListEntry.deleteMany({
         where: { merit_list_id: id },
       });
@@ -270,9 +282,9 @@ export class MeritListsService {
    * Applications that have since moved on (rejected/offered/admitted/…) are
    * skipped and reported, never overwritten.
    */
-  async publish(actor: AdmissionPlatformUser, id: number) {
+  async publish(actor: AdmActor, id: number) {
     const result = await this.prisma.$transaction(async (tx) => {
-      const list = await this.assertDraft(actor.institute_id, id, tx);
+      const list = await this.assertDraft(actor, id, tx);
       const entries = await tx.admissionMeritListEntry.findMany({
         where: { merit_list_id: id },
         include: {
@@ -384,7 +396,7 @@ export class MeritListsService {
     );
 
     return {
-      merit_list: await this.findOne(actor.institute_id, id),
+      merit_list: await this.findOne(actor, id),
       applications_moved: result.moved.map((m) => ({
         application_id: m.application_id,
         application_number: m.application_number,

@@ -122,9 +122,9 @@ export class AdmissionLookupService {
     return row;
   }
 
-  async test(instituteId: string, id: number, tx?: Prisma.TransactionClient) {
+  async test(instituteId: string, id: number, tx?: Prisma.TransactionClient, scope: Where = {}) {
     const row = await this.db(tx).admissionEntranceTest.findFirst({
-      where: { test_id: id, institute_id: instituteId, deleted_at: null },
+      where: { AND: [{ test_id: id, institute_id: instituteId, deleted_at: null }, scope] },
     });
     if (!row) throw new NotFoundException(`Entrance test #${id} not found`);
     return row;
@@ -149,9 +149,10 @@ export class AdmissionLookupService {
     instituteId: string,
     id: number,
     tx?: Prisma.TransactionClient,
+    scope: Where = {},
   ) {
     const row = await this.db(tx).admissionMeritList.findFirst({
-      where: { merit_list_id: id, institute_id: instituteId, deleted_at: null },
+      where: { AND: [{ merit_list_id: id, institute_id: instituteId, deleted_at: null }, scope] },
     });
     if (!row) throw new NotFoundException(`Merit list #${id} not found`);
     return row;

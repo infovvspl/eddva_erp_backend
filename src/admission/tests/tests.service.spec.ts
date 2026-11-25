@@ -41,6 +41,7 @@ describe('TestsService', () => {
     numbering as never,
     audit as never,
     notifications as never,
+    { assertWritable: jest.fn() } as never,
   );
 
   const test = {

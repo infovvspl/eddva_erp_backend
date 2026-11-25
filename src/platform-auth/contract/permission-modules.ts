@@ -335,6 +335,82 @@ export const PERMISSION_MODULES: Record<string, { module: string; scopes: string
       "all"
     ]
   },
+  "erp.admission.test.view": {
+    "module": "erp.admission",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.admission.test.manage": {
+    "module": "erp.admission",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.admission.test.register": {
+    "module": "erp.admission",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.admission.test.results": {
+    "module": "erp.admission",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.admission.merit_list.view": {
+    "module": "erp.admission",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.admission.merit_list.manage": {
+    "module": "erp.admission",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.admission.merit_list.publish": {
+    "module": "erp.admission",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.admission.report.view": {
+    "module": "erp.admission",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.admission.report.export": {
+    "module": "erp.admission",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.admission.dashboard.view": {
+    "module": "erp.admission",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.admission.notification.view": {
+    "module": "erp.admission",
+    "scopes": [
+      "all"
+    ]
+  },
   "erp.admission.session.view": {
     "module": "erp.admission",
     "scopes": [
