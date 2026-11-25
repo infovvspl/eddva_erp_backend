@@ -6,7 +6,7 @@ import {
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
-import { HostelPlatformUser } from '../auth/hostel-auth.service';
+import { HoActor, HoWho, blockScope, bedScope, complaintScope, hoBranchOf, instituteOf, residentScope, roomScope, viaResident } from '../common/ho-actor';
 import { HostelAuditService } from '../common/hostel-audit.service';
 import { HostelLookupService } from '../common/hostel-lookup.service';
 import { HostelNumberingService } from '../common/hostel-numbering.service';
@@ -78,11 +78,11 @@ export class InvoicesService {
     };
   }
 
-  async generate(actor: HostelPlatformUser, dto: GenerateHostelInvoiceDto) {
-    const resident = await this.lookup.resident(
-      actor.institute_id,
+  async generate(actor: HoActor, dto: GenerateHostelInvoiceDto) {
+    const resident = await this.lookup.resident(actor,
       dto.resident_id,
     );
+    await this.lookup.assertWritable(resident);
     const plan = await this.lookup.feePlan(actor.institute_id, dto.fee_plan_id);
     if (!plan.is_active) {
       throw new BusinessException(
@@ -190,12 +190,14 @@ export class InvoicesService {
   }
 
   private where(
-    instituteId: string,
+    who: HoWho,
     query: QueryHostelInvoiceDto,
   ): Prisma.HostelFeeInvoiceWhereInput {
+    const instituteId = instituteOf(who);
     const range = buildDateRange(query.from, query.to);
     return {
       institute_id: instituteId,
+      AND: [viaResident(who)],
       resident_id: query.resident_id,
       payment_status: query.payment_status,
       billing_period: query.billing_period,
@@ -256,28 +258,31 @@ export class InvoicesService {
     };
   }
 
-  findAll(instituteId: string, query: QueryHostelInvoiceDto) {
-    return this.page(query, this.where(instituteId, query));
+  findAll(who: HoWho, query: QueryHostelInvoiceDto) {
+    const instituteId = instituteOf(who);
+    return this.page(query, this.where(who, query));
   }
 
   async residentInvoices(
-    instituteId: string,
+    who: HoWho,
     residentId: number,
     query: QueryHostelInvoiceDto,
   ) {
-    await this.lookup.resident(instituteId, residentId);
+    const instituteId = instituteOf(who);
+    await this.lookup.resident(who, residentId);
     return this.page(
       query,
-      this.where(instituteId, { ...query, resident_id: residentId }),
+      this.where(who, { ...query, resident_id: residentId }),
     );
   }
 
-  outstanding(instituteId: string, query: QueryHostelInvoiceDto) {
+  outstanding(who: HoWho, query: QueryHostelInvoiceDto) {
+    const instituteId = instituteOf(who);
     return this.page(
       query,
       {
         AND: [
-          this.where(instituteId, { ...query, payment_status: undefined }),
+          this.where(who, { ...query, payment_status: undefined }),
           OUTSTANDING,
         ],
       },
@@ -287,12 +292,13 @@ export class InvoicesService {
   }
 
   /** Owed and not yet past the due date. */
-  due(instituteId: string, query: QueryHostelInvoiceDto) {
+  due(who: HoWho, query: QueryHostelInvoiceDto) {
+    const instituteId = instituteOf(who);
     return this.page(
       query,
       {
         AND: [
-          this.where(instituteId, { ...query, payment_status: undefined }),
+          this.where(who, { ...query, payment_status: undefined }),
           OUTSTANDING,
           { due_date: { gte: localToday() } },
         ],
@@ -303,12 +309,13 @@ export class InvoicesService {
   }
 
   /** Owed and past the due date. */
-  overdue(instituteId: string, query: QueryHostelInvoiceDto) {
+  overdue(who: HoWho, query: QueryHostelInvoiceDto) {
+    const instituteId = instituteOf(who);
     return this.page(
       query,
       {
         AND: [
-          this.where(instituteId, { ...query, payment_status: undefined }),
+          this.where(who, { ...query, payment_status: undefined }),
           OUTSTANDING,
           { due_date: { lt: localToday() } },
         ],
@@ -318,10 +325,11 @@ export class InvoicesService {
     );
   }
 
-  async findOne(instituteId: string, id: number) {
-    await this.lookup.invoice(instituteId, id);
+  async findOne(who: HoWho, id: number) {
+    const instituteId = instituteOf(who);
+    await this.lookup.invoice(who, id);
     const row = await this.prisma.hostelFeeInvoice.findFirstOrThrow({
-      where: { invoice_id: id },
+      where: { AND: [{ invoice_id: id }, viaResident(who)] },
       include: {
         ...INVOICE_INCLUDE,
         payments: { orderBy: { payment_id: 'asc' } },
@@ -332,13 +340,14 @@ export class InvoicesService {
 
   /** Only an invoice nobody has paid against can be cancelled — money already taken needs a refund flow, not a void. */
   async cancel(
-    actor: HostelPlatformUser,
+    actor: HoActor,
     id: number,
     dto: CancelHostelInvoiceDto,
   ) {
-    await this.lookup.invoice(actor.institute_id, id);
+    await this.lookup.invoice(actor, id);
     await this.prisma.$transaction(async (tx) => {
-      const invoice = await this.lookup.lockInvoice(actor.institute_id, id, tx);
+      const invoice = await this.lookup.lockInvoice(actor, id, tx);
+      await this.lookup.assertWritable(invoice, tx);
       if (invoice.cancelled_at) {
         throw new BusinessException(
           'INVOICE_ALREADY_CANCELLED',
@@ -370,7 +379,7 @@ export class InvoicesService {
       action: 'cancel',
       reason: dto.reason,
     });
-    return this.findOne(actor.institute_id, id);
+    return this.findOne(actor, id);
   }
 
   /**

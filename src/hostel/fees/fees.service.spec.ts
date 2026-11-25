@@ -256,7 +256,7 @@ describe('PaymentsService', () => {
     hostelFeeInvoice: { update: jest.fn() },
     $transaction: jest.fn(),
   };
-  const lookup = { assertWritable: jest.fn(),
+  const lookup = { assertWritable: jest.fn(), branchOf: jest.fn().mockResolvedValue(null),
     invoice: jest.fn(),
     lockInvoice: jest.fn(),
     resident: jest.fn(),
@@ -373,7 +373,7 @@ describe('PaymentsService', () => {
   it('locks the invoice row before reading the balance (serialises concurrent cashiers)', async () => {
     lookup.lockInvoice.mockResolvedValue(invoice());
     await pay(100);
-    expect(lookup.lockInvoice).toHaveBeenCalledWith('inst-1', 11, db);
+    expect(lookup.lockInvoice).toHaveBeenCalledWith(expect.objectContaining({ institute_id: 'inst-1' }), 11, db);
     expect(lookup.lockInvoice.mock.invocationCallOrder[0]).toBeLessThan(
       db.hostelFeePayment.create.mock.invocationCallOrder[0],
     );
