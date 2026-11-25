@@ -129,9 +129,9 @@ export class EmployeesService {
     return updated;
   }
 
-  async getAppointments(instituteId: string, employeeId: number, params: { from?: string; to?: string; status?: string }) {
+  async getAppointments(instituteId: string, employeeId: number, params: { from?: string; to?: string; status?: string }, actor?: FoActor) {
     const institute_id = requireInstituteId(instituteId);
-    await this.findOne(institute_id, employeeId);
+    await this.findOne(institute_id, employeeId, actor);
     const where: any = { host_employee_id: employeeId, institute_id };
     if (params.status) where.status = params.status;
     if (params.from || params.to) {
@@ -149,23 +149,25 @@ export class EmployeesService {
     });
   }
 
-  async getAvailability(instituteId: string, employeeId: number, date?: string) {
+  async getAvailability(instituteId: string, employeeId: number, date?: string, actor?: FoActor) {
     const institute_id = requireInstituteId(instituteId);
-    await this.findOne(institute_id, employeeId);
+    await this.findOne(institute_id, employeeId, actor);
     const where: any = { employee_id: employeeId, institute_id };
     if (date) where.date = new Date(date);
     return this.prisma.frontOfficeAvailabilitySlot.findMany({ where, orderBy: [{ date: 'asc' }, { start_time: 'asc' }] });
   }
 
-  async createAvailabilitySlot(instituteId: string, employeeId: number, dto: CreateAvailabilitySlotDto) {
+  async createAvailabilitySlot(instituteId: string, employeeId: number, dto: CreateAvailabilitySlotDto, actor?: FoActor) {
     const institute_id = requireInstituteId(instituteId);
-    await this.findOne(institute_id, employeeId);
+    const employee = await this.findOne(institute_id, employeeId, actor);
+    if (employee.branch_id) await this.branchGate.assertWritable(employee.branch_id); // a closed branch is read-only
     if (dto.start_time >= dto.end_time) {
       throw new BadRequestException('end_time must be after start_time');
     }
     return this.prisma.frontOfficeAvailabilitySlot.create({
       data: {
         institute_id,
+        branch_id: employee.branch_id,
         employee_id: employeeId,
         date: new Date(dto.date),
         start_time: dto.start_time,
@@ -175,9 +177,10 @@ export class EmployeesService {
     });
   }
 
-  async updateAvailabilitySlot(instituteId: string, slotId: number, dto: Partial<CreateAvailabilitySlotDto>) {
-    const slot = await this.prisma.frontOfficeAvailabilitySlot.findFirst({ where: { slot_id: slotId, institute_id: requireInstituteId(instituteId) } });
+  async updateAvailabilitySlot(instituteId: string, slotId: number, dto: Partial<CreateAvailabilitySlotDto>, actor?: FoActor) {
+    const slot = await this.prisma.frontOfficeAvailabilitySlot.findFirst({ where: { AND: [{ slot_id: slotId, institute_id: requireInstituteId(instituteId) }, foScopeOf(actor, 'FrontOfficeAvailabilitySlot')] } });
     if (!slot) throw new NotFoundException(`Availability slot #${slotId} not found`);
+    if (slot.branch_id) await this.branchGate.assertWritable(slot.branch_id); // a closed branch is read-only
 
     const start_time = dto.start_time ?? slot.start_time;
     const end_time = dto.end_time ?? slot.end_time;
@@ -196,9 +199,10 @@ export class EmployeesService {
     });
   }
 
-  async deleteAvailabilitySlot(instituteId: string, slotId: number) {
-    const slot = await this.prisma.frontOfficeAvailabilitySlot.findFirst({ where: { slot_id: slotId, institute_id: requireInstituteId(instituteId) } });
+  async deleteAvailabilitySlot(instituteId: string, slotId: number, actor?: FoActor) {
+    const slot = await this.prisma.frontOfficeAvailabilitySlot.findFirst({ where: { AND: [{ slot_id: slotId, institute_id: requireInstituteId(instituteId) }, foScopeOf(actor, 'FrontOfficeAvailabilitySlot')] } });
     if (!slot) throw new NotFoundException(`Availability slot #${slotId} not found`);
+    if (slot.branch_id) await this.branchGate.assertWritable(slot.branch_id); // a closed branch is read-only
     await this.prisma.frontOfficeAvailabilitySlot.delete({ where: { slot_id: slotId } });
     return { deleted: true };
   }
@@ -210,7 +214,7 @@ export class EmployeesService {
    * unconstrained/available, since availability configuration is optional
    * per section 16) AND no conflicting non-cancelled appointment.
    */
-  async findAvailableEmployees(instituteId: string, params: { date: string; start_time: string; end_time: string; department_id?: number }) {
+  async findAvailableEmployees(instituteId: string, params: { date: string; start_time: string; end_time: string; department_id?: number }, actor?: FoActor) {
     const institute_id = requireInstituteId(instituteId);
     if (params.start_time >= params.end_time) {
       throw new BadRequestException('end_time must be after start_time');
@@ -220,7 +224,7 @@ export class EmployeesService {
     const dateOnly = new Date(params.date);
 
     const employees = await this.prisma.frontOfficeEmployee.findMany({
-      where: { status: 'ACTIVE', institute_id, department_id: params.department_id },
+      where: { AND: [{ status: 'ACTIVE', institute_id, department_id: params.department_id }, foScopeOf(actor, 'FrontOfficeEmployee')] },
       include: {
         availability_slots: { where: { date: dateOnly } },
         hosted_appointments: {

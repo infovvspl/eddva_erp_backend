@@ -78,6 +78,62 @@ export const PERMISSION_MODULES: Record<string, { module: string; scopes: string
       "all"
     ]
   },
+  "erp.front_office.appointment.view": {
+    "module": "erp.front_office",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.front_office.appointment.manage": {
+    "module": "erp.front_office",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.front_office.enquiry.view": {
+    "module": "erp.front_office",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.front_office.enquiry.manage": {
+    "module": "erp.front_office",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.front_office.enquiry.assign": {
+    "module": "erp.front_office",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.front_office.complaint.view": {
+    "module": "erp.front_office",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.front_office.complaint.manage": {
+    "module": "erp.front_office",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.front_office.complaint.assign": {
+    "module": "erp.front_office",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
   "erp.front_office.config.manage": {
     "module": "erp.front_office",
     "scopes": [

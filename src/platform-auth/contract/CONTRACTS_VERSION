@@ -2,9 +2,9 @@
 # scripts/sync-contract-files.cjs when the contract changes.
 source: eddva-contracts
 branch: feature/erp-branch-scope
-commit: 1d792ec678b3cdd6450b8e3ef4e49e6eb4c6d236
-short: 1d792ec
-subject: contracts: erp.front_office permission keys (visitor view/manage/view_sensitive, employee view/manage, config manage) and their role-template grants
+commit: cae00916eddcc78b5d9b1193373008baa0870bd6
+short: cae0091
+subject: contracts: erp.front_office keys for appointments, enquiries and complaints (view / manage / assign) and their role-template grants
 copied: 2026-11-25
 files:
   permission-modules.ts: permissions.yaml, the module and the allowed scopes of every permission key

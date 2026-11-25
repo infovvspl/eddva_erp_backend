@@ -52,6 +52,7 @@ export class EmployeesController {
   }
 
   @Get('available')
+  @RequirePlatformPermission('erp.front_office.appointment.view', { scope: 'branch', anyBranch: true })
   @RequirePermission({ resource: 'appointments', action: 'read' })
   @ApiOperation({ summary: 'Find employees available for a given date/time window' })
   @ApiQuery({ name: 'date', example: '2026-09-01' })
@@ -70,23 +71,25 @@ export class EmployeesController {
       start_time,
       end_time,
       department_id: departmentId ? Number(departmentId) : undefined,
-    });
+    }, user);
   }
 
   @Patch('availability/:slotId')
+  @RequirePlatformPermission('erp.front_office.employee.manage', { scope: 'branch', anyBranch: true })
   @RequirePermission({ resource: 'employees', action: 'update' })
   @ApiOperation({ summary: 'Update an employee availability slot' })
   @ApiParam({ name: 'slotId', example: 1 })
   updateAvailabilitySlot(@FrontOfficeUser() user: FoActor, @Param('slotId', ParseIntPipe) slotId: number, @Body() dto: Partial<CreateAvailabilitySlotDto>) {
-    return this.employeesService.updateAvailabilitySlot(user.institute_id, slotId, dto);
+    return this.employeesService.updateAvailabilitySlot(user.institute_id, slotId, dto, user);
   }
 
   @Delete('availability/:slotId')
+  @RequirePlatformPermission('erp.front_office.employee.manage', { scope: 'branch', anyBranch: true })
   @RequirePermission({ resource: 'employees', action: 'update' })
   @ApiOperation({ summary: 'Delete an employee availability slot' })
   @ApiParam({ name: 'slotId', example: 1 })
   deleteAvailabilitySlot(@FrontOfficeUser() user: FoActor, @Param('slotId', ParseIntPipe) slotId: number) {
-    return this.employeesService.deleteAvailabilitySlot(user.institute_id, slotId);
+    return this.employeesService.deleteAvailabilitySlot(user.institute_id, slotId, user);
   }
 
   @Get(':id')
@@ -108,6 +111,7 @@ export class EmployeesController {
   }
 
   @Get(':id/appointments')
+  @RequirePlatformPermission('erp.front_office.appointment.view', { scope: 'branch', anyBranch: true })
   @RequirePermission({ resource: 'appointments', action: 'read' })
   @ApiOperation({ summary: "Get an employee's appointments" })
   @ApiParam({ name: 'id', example: 1 })
@@ -121,23 +125,25 @@ export class EmployeesController {
     @Query('to') to?: string,
     @Query('status') status?: string,
   ) {
-    return this.employeesService.getAppointments(user.institute_id, id, { from, to, status });
+    return this.employeesService.getAppointments(user.institute_id, id, { from, to, status }, user);
   }
 
   @Get(':id/availability')
+  @RequirePlatformPermission('erp.front_office.employee.view', { scope: 'branch', anyBranch: true })
   @RequirePermission({ resource: 'employees', action: 'read' })
   @ApiOperation({ summary: "Get an employee's availability slots" })
   @ApiParam({ name: 'id', example: 1 })
   @ApiQuery({ name: 'date', required: false })
   getAvailability(@FrontOfficeUser() user: FoActor, @Param('id', ParseIntPipe) id: number, @Query('date') date?: string) {
-    return this.employeesService.getAvailability(user.institute_id, id, date);
+    return this.employeesService.getAvailability(user.institute_id, id, date, user);
   }
 
   @Post(':id/availability')
+  @RequirePlatformPermission('erp.front_office.employee.manage', { scope: 'branch', anyBranch: true })
   @RequirePermission({ resource: 'employees', action: 'update' })
   @ApiOperation({ summary: 'Add an availability slot for an employee' })
   @ApiParam({ name: 'id', example: 1 })
   createAvailability(@FrontOfficeUser() user: FoActor, @Param('id', ParseIntPipe) id: number, @Body() dto: CreateAvailabilitySlotDto) {
-    return this.employeesService.createAvailabilitySlot(user.institute_id, id, dto);
+    return this.employeesService.createAvailabilitySlot(user.institute_id, id, dto, user);
   }
 }

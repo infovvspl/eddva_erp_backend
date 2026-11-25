@@ -9,6 +9,8 @@ import { UpdateEnquiryDto } from './dto/update-enquiry.dto';
 import { AssignEnquiryDto } from './dto/assign-enquiry.dto';
 import { ChangeEnquiryStatusDto } from './dto/change-enquiry-status.dto';
 import { CreateFollowupDto } from './dto/create-followup.dto';
+import { FoActor, foBranchOf, foScopeOf } from '../common/fo-actor';
+import { BranchWriteGate } from '../../platform-auth/branch-write-gate';
 
 const ALLOWED_TRANSITIONS: Record<string, string[]> = {
   open: ['in_progress', 'closed'],
@@ -22,17 +24,21 @@ export class EnquiriesService {
     private readonly prisma: PrismaService,
     private readonly audit: FrontOfficeAuditService,
     private readonly notifications: FrontOfficeNotificationService,
+    private readonly branchGate: BranchWriteGate,
   ) {}
 
-  private async assertEmployeeExists(instituteId: string, employeeId: number) {
-    const employee = await this.prisma.frontOfficeEmployee.findFirst({ where: { employee_id: employeeId, institute_id: instituteId } });
+  private async assertEmployeeExists(instituteId: string, employeeId: number, actor?: FoActor) {
+    const employee = await this.prisma.frontOfficeEmployee.findFirst({ where: { AND: [{ employee_id: employeeId, institute_id: instituteId }, foScopeOf(actor, 'FrontOfficeEmployee')] } });
     if (!employee) throw new NotFoundException(`Employee #${employeeId} not found`);
     return employee;
   }
 
-  async create(instituteId: string, dto: CreateEnquiryDto, actorId?: string) {
+  /** Branch-wise: an enquiry belongs to one branch (NULL = the whole institute, as every enquiry from before). */
+  async create(instituteId: string, dto: CreateEnquiryDto, actorId?: string, actor?: FoActor) {
     const institute_id = requireInstituteId(instituteId);
-    if (dto.assigned_to) await this.assertEmployeeExists(institute_id, dto.assigned_to);
+    const assignee = dto.assigned_to ? await this.assertEmployeeExists(institute_id, dto.assigned_to, actor) : null;
+    const branch_id: string | null = foBranchOf(actor) ?? assignee?.branch_id ?? null;
+    if (branch_id) await this.branchGate.assertWritable(branch_id);
 
     const enquiry = await this.prisma.frontOfficeEnquiry.create({
       data: {
@@ -45,6 +51,7 @@ export class EnquiriesService {
         description: dto.description,
         assigned_to: dto.assigned_to,
         created_by: actorId,
+        branch_id,
       },
     });
 
@@ -79,6 +86,7 @@ export class EnquiriesService {
       sort?: string;
     },
     scopeWhere: Record<string, any> = {},
+    actor?: FoActor,
   ) {
     const page = params.page && params.page > 0 ? params.page : 1;
     const limit = params.limit && params.limit > 0 ? Math.min(params.limit, 100) : 25;
@@ -101,7 +109,8 @@ export class EnquiriesService {
       ];
     }
 
-    const where = Object.keys(scopeWhere).length > 0 ? { AND: [filters, scopeWhere] } : filters;
+    const extra = [scopeWhere, foScopeOf(actor, 'FrontOfficeEnquiry')].filter((w) => Object.keys(w).length > 0);
+    const where = extra.length > 0 ? { AND: [filters, ...extra] } : filters;
 
     const [sortField, sortDir] = (params.sort || 'created_at:desc').split(':');
 
@@ -119,24 +128,31 @@ export class EnquiriesService {
     return { data, pagination: { page, limit, total, totalPages: Math.ceil(total / limit) } };
   }
 
-  async findOne(instituteId: string, id: number) {
+  async findOne(instituteId: string, id: number, actor?: FoActor) {
     const enquiry = await this.prisma.frontOfficeEnquiry.findFirst({
-      where: { enquiry_id: id, institute_id: requireInstituteId(instituteId) },
+      where: { AND: [{ enquiry_id: id, institute_id: requireInstituteId(instituteId) }, foScopeOf(actor, 'FrontOfficeEnquiry')] },
       include: { assignee: true, followups: { orderBy: { followup_date: 'desc' } } },
     });
     if (!enquiry) throw new NotFoundException(`Enquiry #${id} not found`);
     return enquiry;
   }
 
-  private async assertExists(instituteId: string, id: number) {
-    const enquiry = await this.prisma.frontOfficeEnquiry.findFirst({ where: { enquiry_id: id, institute_id: instituteId } });
+  private async assertExists(instituteId: string, id: number, actor?: FoActor) {
+    const enquiry = await this.prisma.frontOfficeEnquiry.findFirst({ where: { AND: [{ enquiry_id: id, institute_id: instituteId }, foScopeOf(actor, 'FrontOfficeEnquiry')] } });
     if (!enquiry) throw new NotFoundException(`Enquiry #${id} not found`);
     return enquiry;
   }
 
-  async update(instituteId: string, id: number, dto: UpdateEnquiryDto, actorId?: string) {
+  /** An existing enquiry that is changed: found inside the caller's branches, and its branch must be open. */
+  private async assertWritableExisting(instituteId: string, id: number, actor?: FoActor) {
+    const enquiry = await this.assertExists(instituteId, id, actor);
+    if (enquiry.branch_id) await this.branchGate.assertWritable(enquiry.branch_id); // a closed branch is read-only
+    return enquiry;
+  }
+
+  async update(instituteId: string, id: number, dto: UpdateEnquiryDto, actorId?: string, actor?: FoActor) {
     const institute_id = requireInstituteId(instituteId);
-    await this.assertExists(institute_id, id);
+    await this.assertWritableExisting(institute_id, id, actor);
     const updated = await this.prisma.frontOfficeEnquiry.update({
       where: { enquiry_id: id },
       data: {
@@ -152,10 +168,10 @@ export class EnquiriesService {
     return updated;
   }
 
-  async assign(instituteId: string, id: number, dto: AssignEnquiryDto, actorId?: string) {
+  async assign(instituteId: string, id: number, dto: AssignEnquiryDto, actorId?: string, actor?: FoActor) {
     const institute_id = requireInstituteId(instituteId);
-    const existing = await this.assertExists(institute_id, id);
-    await this.assertEmployeeExists(institute_id, dto.assigned_to);
+    const existing = await this.assertWritableExisting(institute_id, id, actor);
+    await this.assertEmployeeExists(institute_id, dto.assigned_to, actor);
 
     const updated = await this.prisma.frontOfficeEnquiry.update({
       where: { enquiry_id: id },
@@ -184,9 +200,9 @@ export class EnquiriesService {
     return updated;
   }
 
-  async changeStatus(instituteId: string, id: number, dto: ChangeEnquiryStatusDto, actorId?: string) {
+  async changeStatus(instituteId: string, id: number, dto: ChangeEnquiryStatusDto, actorId?: string, actor?: FoActor) {
     const institute_id = requireInstituteId(instituteId);
-    const existing = await this.assertExists(institute_id, id);
+    const existing = await this.assertWritableExisting(institute_id, id, actor);
     const allowed = ALLOWED_TRANSITIONS[existing.status] || [];
     if (!allowed.includes(dto.status)) {
       throw new ConflictException(`Cannot transition enquiry from "${existing.status}" to "${dto.status}"`);
@@ -221,9 +237,9 @@ export class EnquiriesService {
     return updated;
   }
 
-  async createFollowup(instituteId: string, enquiryId: number, dto: CreateFollowupDto, actorId?: string) {
+  async createFollowup(instituteId: string, enquiryId: number, dto: CreateFollowupDto, actorId?: string, actor?: FoActor) {
     const institute_id = requireInstituteId(instituteId);
-    const enquiry = await this.assertExists(institute_id, enquiryId);
+    const enquiry = await this.assertWritableExisting(institute_id, enquiryId, actor);
     if (enquiry.status === 'closed') {
       throw new ConflictException('Cannot add a follow-up to a closed enquiry — reopen it via a status change first');
     }
@@ -239,6 +255,7 @@ export class EnquiriesService {
         followup_date: dto.followup_date ? new Date(dto.followup_date) : new Date(),
         next_followup_date: dto.next_followup_date ? new Date(dto.next_followup_date) : null,
         updated_by: actorId,
+        branch_id: enquiry.branch_id,
       },
     });
 
@@ -257,35 +274,35 @@ export class EnquiriesService {
     return followup;
   }
 
-  async listFollowups(instituteId: string, enquiryId: number) {
+  async listFollowups(instituteId: string, enquiryId: number, actor?: FoActor) {
     const institute_id = requireInstituteId(instituteId);
-    await this.assertExists(institute_id, enquiryId);
+    await this.assertExists(institute_id, enquiryId, actor);
     return this.prisma.frontOfficeEnquiryFollowup.findMany({ where: { enquiry_id: enquiryId, institute_id }, orderBy: { followup_date: 'desc' } });
   }
 
-  async upcomingFollowups(instituteId: string, withinDays = 7) {
+  async upcomingFollowups(instituteId: string, withinDays = 7, actor?: FoActor) {
     const now = new Date();
     const until = new Date(now);
     until.setDate(until.getDate() + withinDays);
     return this.prisma.frontOfficeEnquiryFollowup.findMany({
-      where: { institute_id: requireInstituteId(instituteId), next_followup_date: { gte: now, lte: until } },
+      where: { AND: [{ institute_id: requireInstituteId(instituteId), next_followup_date: { gte: now, lte: until } }, foScopeOf(actor, 'FrontOfficeEnquiryFollowup')] },
       include: { enquiry: { select: { enquiry_id: true, enquirer_name: true, status: true, assigned_to: true } } },
       orderBy: { next_followup_date: 'asc' },
     });
   }
 
-  async overdueFollowups(instituteId: string) {
+  async overdueFollowups(instituteId: string, actor?: FoActor) {
     const now = new Date();
     return this.prisma.frontOfficeEnquiryFollowup.findMany({
-      where: { institute_id: requireInstituteId(instituteId), next_followup_date: { lt: now }, enquiry: { status: { not: 'closed' } } },
+      where: { AND: [{ institute_id: requireInstituteId(instituteId), next_followup_date: { lt: now }, enquiry: { status: { not: 'closed' } } }, foScopeOf(actor, 'FrontOfficeEnquiryFollowup')] },
       include: { enquiry: { select: { enquiry_id: true, enquirer_name: true, status: true, assigned_to: true } } },
       orderBy: { next_followup_date: 'asc' },
     });
   }
 
-  async history(instituteId: string, id: number) {
+  async history(instituteId: string, id: number, actor?: FoActor) {
     const institute_id = requireInstituteId(instituteId);
-    await this.assertExists(institute_id, id);
+    await this.assertExists(institute_id, id, actor);
     return this.audit.getLogsForEntity(FO_ENTITY.ENQUIRY, String(id));
   }
 }

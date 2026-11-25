@@ -5,7 +5,9 @@ import { FrontOfficeInstituteAdminViewOnlyGuard } from '../auth/front-office-ins
 import { FrontOfficePermissionsGuard } from '../auth/front-office-permissions.guard';
 import { RequirePermission } from '../auth/require-permissions.decorator';
 import { FrontOfficeUser } from '../auth/front-office-user.decorator';
-import type { FrontOfficePlatformUser } from '../auth/front-office-auth.service';
+import type { FoActor } from '../common/fo-actor';
+import { PlatformOrLegacyGuard } from '../../platform-auth/platform-or-legacy.guard';
+import { RequirePlatformPermission } from '../../platform-auth/require-platform-permission';
 import { FrontOfficeAccessService } from '../common/front-office-access.service';
 import { AppointmentsService } from './appointments.service';
 import { CreateAppointmentDto } from './dto/create-appointment.dto';
@@ -15,7 +17,7 @@ import { CancelAppointmentDto, CompleteAppointmentDto } from './dto/cancel-appoi
 
 @ApiTags('Front Office / Appointments')
 @ApiBearerAuth()
-@UseGuards(FrontOfficeJwtGuard, FrontOfficeInstituteAdminViewOnlyGuard, FrontOfficePermissionsGuard)
+@UseGuards(PlatformOrLegacyGuard(FrontOfficeJwtGuard, FrontOfficeInstituteAdminViewOnlyGuard, FrontOfficePermissionsGuard))
 @Controller('api/front-office/appointments')
 export class AppointmentsController {
   constructor(
@@ -24,13 +26,15 @@ export class AppointmentsController {
   ) {}
 
   @Post()
+  @RequirePlatformPermission('erp.front_office.appointment.manage', { scope: 'branch', branchFrom: { body: 'branch_id' }, anyBranch: true })
   @RequirePermission({ resource: 'appointments', action: 'create' })
   @ApiOperation({ summary: 'Create an appointment (server-side conflict check, concurrency-safe)' })
-  create(@Body() dto: CreateAppointmentDto, @FrontOfficeUser() user: FrontOfficePlatformUser) {
-    return this.appointmentsService.create(user.institute_id, dto, user.eddva_user_id);
+  create(@Body() dto: CreateAppointmentDto, @FrontOfficeUser() user: FoActor) {
+    return this.appointmentsService.create(user.institute_id, dto, user.eddva_user_id, user);
   }
 
   @Get()
+  @RequirePlatformPermission('erp.front_office.appointment.view', { scope: 'branch', anyBranch: true })
   @RequirePermission({ resource: 'appointments', action: 'read' })
   @ApiOperation({ summary: 'List/search/filter appointments' })
   @ApiQuery({ name: 'date_from', required: false })
@@ -43,7 +47,7 @@ export class AppointmentsController {
   @ApiQuery({ name: 'page', required: false })
   @ApiQuery({ name: 'limit', required: false })
   async findAll(
-    @FrontOfficeUser() user: FrontOfficePlatformUser,
+    @FrontOfficeUser() user: FoActor,
     @Query('date_from') dateFrom?: string,
     @Query('date_to') dateTo?: string,
     @Query('host_employee_id') hostEmployeeId?: string,
@@ -67,37 +71,40 @@ export class AppointmentsController {
         page: page ? Number(page) : undefined,
         limit: limit ? Number(limit) : undefined,
       },
-      this.access.hostScopedWhere(scope),
-    );
+      this.access.hostScopedWhere(scope), user);
   }
 
   @Get('today')
+  @RequirePlatformPermission('erp.front_office.appointment.view', { scope: 'branch', anyBranch: true })
   @RequirePermission({ resource: 'appointments', action: 'read' })
   @ApiOperation({ summary: "Today's appointments" })
-  async today(@FrontOfficeUser() user: FrontOfficePlatformUser) {
+  async today(@FrontOfficeUser() user: FoActor) {
     const scope = await this.access.resolveScope(user);
-    return this.appointmentsService.today(user.institute_id, this.access.hostScopedWhere(scope));
+    return this.appointmentsService.today(user.institute_id, this.access.hostScopedWhere(scope), user);
   }
 
   @Get('upcoming')
+  @RequirePlatformPermission('erp.front_office.appointment.view', { scope: 'branch', anyBranch: true })
   @RequirePermission({ resource: 'appointments', action: 'read' })
   @ApiOperation({ summary: 'Upcoming appointments (default next 7 days)' })
   @ApiQuery({ name: 'days', required: false })
-  async upcoming(@FrontOfficeUser() user: FrontOfficePlatformUser, @Query('days') days?: string) {
+  async upcoming(@FrontOfficeUser() user: FoActor, @Query('days') days?: string) {
     const scope = await this.access.resolveScope(user);
-    return this.appointmentsService.upcoming(user.institute_id, days ? Number(days) : undefined, this.access.hostScopedWhere(scope));
+    return this.appointmentsService.upcoming(user.institute_id, days ? Number(days) : undefined, this.access.hostScopedWhere(scope), user);
   }
 
   @Get('availability')
+  @RequirePlatformPermission('erp.front_office.appointment.view', { scope: 'branch', anyBranch: true })
   @RequirePermission({ resource: 'appointments', action: 'read' })
   @ApiOperation({ summary: 'Open time windows for a host on a given date' })
   @ApiQuery({ name: 'host_employee_id', example: 1 })
   @ApiQuery({ name: 'date', example: '2026-09-01' })
-  getAvailableSlots(@FrontOfficeUser() user: FrontOfficePlatformUser, @Query('host_employee_id') hostEmployeeId: string, @Query('date') date: string) {
-    return this.appointmentsService.getAvailableSlots(user.institute_id, Number(hostEmployeeId), date);
+  getAvailableSlots(@FrontOfficeUser() user: FoActor, @Query('host_employee_id') hostEmployeeId: string, @Query('date') date: string) {
+    return this.appointmentsService.getAvailableSlots(user.institute_id, Number(hostEmployeeId), date, user);
   }
 
   @Get('conflicts')
+  @RequirePlatformPermission('erp.front_office.appointment.view', { scope: 'branch', anyBranch: true })
   @RequirePermission({ resource: 'appointments', action: 'read' })
   @ApiOperation({ summary: 'Dry-run conflict check for a candidate slot, without booking it' })
   @ApiQuery({ name: 'host_employee_id', example: 1 })
@@ -106,7 +113,7 @@ export class AppointmentsController {
   @ApiQuery({ name: 'end_time', example: '10:30' })
   @ApiQuery({ name: 'exclude_appointment_id', required: false })
   checkConflicts(
-    @FrontOfficeUser() user: FrontOfficePlatformUser,
+    @FrontOfficeUser() user: FoActor,
     @Query('host_employee_id') hostEmployeeId: string,
     @Query('date') date: string,
     @Query('start_time') startTime: string,
@@ -119,62 +126,69 @@ export class AppointmentsController {
       start_time: startTime,
       end_time: endTime,
       exclude_appointment_id: excludeAppointmentId ? Number(excludeAppointmentId) : undefined,
-    });
+    }, user);
   }
 
   @Get(':id')
+  @RequirePlatformPermission('erp.front_office.appointment.view', { scope: 'branch', anyBranch: true })
   @RequirePermission({ resource: 'appointments', action: 'read' })
   @ApiOperation({ summary: 'Get appointment details' })
   @ApiParam({ name: 'id', example: 1 })
-  findOne(@FrontOfficeUser() user: FrontOfficePlatformUser, @Param('id', ParseIntPipe) id: number) {
-    return this.appointmentsService.findOne(user.institute_id, id);
+  findOne(@FrontOfficeUser() user: FoActor, @Param('id', ParseIntPipe) id: number) {
+    return this.appointmentsService.findOne(user.institute_id, id, user);
   }
 
   @Patch(':id')
+  @RequirePlatformPermission('erp.front_office.appointment.manage', { scope: 'branch', anyBranch: true })
   @RequirePermission({ resource: 'appointments', action: 'update' })
   @ApiOperation({ summary: 'Update appointment details (visitor/purpose — not date/time/host, use reschedule for that)' })
   @ApiParam({ name: 'id', example: 1 })
-  update(@Param('id', ParseIntPipe) id: number, @Body() dto: UpdateAppointmentDto, @FrontOfficeUser() user: FrontOfficePlatformUser) {
-    return this.appointmentsService.update(user.institute_id, id, dto, user.eddva_user_id);
+  update(@Param('id', ParseIntPipe) id: number, @Body() dto: UpdateAppointmentDto, @FrontOfficeUser() user: FoActor) {
+    return this.appointmentsService.update(user.institute_id, id, dto, user.eddva_user_id, user);
   }
 
   @Post(':id/confirm')
+  @RequirePlatformPermission('erp.front_office.appointment.manage', { scope: 'branch', anyBranch: true })
   @RequirePermission({ resource: 'appointments', action: 'update' })
   @ApiOperation({ summary: 'Confirm a scheduled appointment' })
   @ApiParam({ name: 'id', example: 1 })
-  confirm(@Param('id', ParseIntPipe) id: number, @FrontOfficeUser() user: FrontOfficePlatformUser) {
-    return this.appointmentsService.confirm(user.institute_id, id, user.eddva_user_id);
+  confirm(@Param('id', ParseIntPipe) id: number, @FrontOfficeUser() user: FoActor) {
+    return this.appointmentsService.confirm(user.institute_id, id, user.eddva_user_id, user);
   }
 
   @Post(':id/cancel')
+  @RequirePlatformPermission('erp.front_office.appointment.manage', { scope: 'branch', anyBranch: true })
   @RequirePermission({ resource: 'appointments', action: 'update' })
   @ApiOperation({ summary: 'Cancel an appointment' })
   @ApiParam({ name: 'id', example: 1 })
-  cancel(@Param('id', ParseIntPipe) id: number, @Body() dto: CancelAppointmentDto, @FrontOfficeUser() user: FrontOfficePlatformUser) {
-    return this.appointmentsService.cancel(user.institute_id, id, dto, user.eddva_user_id);
+  cancel(@Param('id', ParseIntPipe) id: number, @Body() dto: CancelAppointmentDto, @FrontOfficeUser() user: FoActor) {
+    return this.appointmentsService.cancel(user.institute_id, id, dto, user.eddva_user_id, user);
   }
 
   @Post(':id/complete')
+  @RequirePlatformPermission('erp.front_office.appointment.manage', { scope: 'branch', anyBranch: true })
   @RequirePermission({ resource: 'appointments', action: 'update' })
   @ApiOperation({ summary: 'Mark a confirmed appointment completed' })
   @ApiParam({ name: 'id', example: 1 })
-  complete(@Param('id', ParseIntPipe) id: number, @Body() dto: CompleteAppointmentDto, @FrontOfficeUser() user: FrontOfficePlatformUser) {
-    return this.appointmentsService.complete(user.institute_id, id, dto, user.eddva_user_id);
+  complete(@Param('id', ParseIntPipe) id: number, @Body() dto: CompleteAppointmentDto, @FrontOfficeUser() user: FoActor) {
+    return this.appointmentsService.complete(user.institute_id, id, dto, user.eddva_user_id, user);
   }
 
   @Post(':id/no-show')
+  @RequirePlatformPermission('erp.front_office.appointment.manage', { scope: 'branch', anyBranch: true })
   @RequirePermission({ resource: 'appointments', action: 'update' })
   @ApiOperation({ summary: 'Mark an appointment as a no-show' })
   @ApiParam({ name: 'id', example: 1 })
-  noShow(@Param('id', ParseIntPipe) id: number, @FrontOfficeUser() user: FrontOfficePlatformUser) {
-    return this.appointmentsService.noShow(user.institute_id, id, user.eddva_user_id);
+  noShow(@Param('id', ParseIntPipe) id: number, @FrontOfficeUser() user: FoActor) {
+    return this.appointmentsService.noShow(user.institute_id, id, user.eddva_user_id, user);
   }
 
   @Post(':id/reschedule')
+  @RequirePlatformPermission('erp.front_office.appointment.manage', { scope: 'branch', anyBranch: true })
   @RequirePermission({ resource: 'appointments', action: 'update' })
   @ApiOperation({ summary: 'Reschedule an appointment — re-validates the new slot (concurrency-safe)' })
   @ApiParam({ name: 'id', example: 1 })
-  reschedule(@Param('id', ParseIntPipe) id: number, @Body() dto: RescheduleAppointmentDto, @FrontOfficeUser() user: FrontOfficePlatformUser) {
-    return this.appointmentsService.reschedule(user.institute_id, id, dto, user.eddva_user_id);
+  reschedule(@Param('id', ParseIntPipe) id: number, @Body() dto: RescheduleAppointmentDto, @FrontOfficeUser() user: FoActor) {
+    return this.appointmentsService.reschedule(user.institute_id, id, dto, user.eddva_user_id, user);
   }
 }

@@ -4,6 +4,7 @@ import { AppointmentsService } from './appointments.service';
 import { PrismaService } from '../../prisma/prisma.service';
 import { FrontOfficeAuditService } from '../common/front-office-audit.service';
 import { FrontOfficeNotificationService } from '../notifications/front-office-notification.service';
+import { BranchWriteGate } from '../../platform-auth/branch-write-gate';
 
 const INST = 'inst-1';
 
@@ -42,6 +43,7 @@ describe('AppointmentsService', () => {
         { provide: PrismaService, useValue: mockPrisma },
         { provide: FrontOfficeAuditService, useValue: mockAudit },
         { provide: FrontOfficeNotificationService, useValue: mockNotifications },
+        { provide: BranchWriteGate, useValue: { assertWritable: jest.fn() } },
       ],
     }).compile();
 

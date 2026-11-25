@@ -18,16 +18,15 @@ import { VisitorLogsController } from './visitors/visitor-logs.controller';
 import { VisitorsController } from './visitors/visitors.controller';
 
 /**
- * Front Office, first slice (visitors, visits, people to meet, departments): the routes that accept a platform token each ask for
+ * Front Office, first two slices (visitors, visits, people to meet, departments, appointments, enquiries, complaints): the routes that accept a platform token each ask for
  * a platform permission of module erp.front_office, so a branch-scoped platform user can never reach one by accident. Routes that
- * are not filtered by branch yet (visitor audit trail, a person's appointments and availability) carry no key: the platform guard
- * answers 403 for them. The rest of the module (appointments, enquiries, complaints, attachments, dashboard, notifications, roles,
- * kiosk, login) stays on the module login only until its own slice moves.
+ * are not filtered by branch yet (the visitor and complaint audit trails) carry no key: the platform guard answers 403 for them.
+ * The rest of the module (attachments, dashboard, notifications, roles, kiosk, login) stays on the module login only until its slice.
  */
-const WIRED = [VisitorsController, VisitorLogsController, EmployeesController, DepartmentsController];
-const LEGACY_ONLY = [AppointmentsController, AttachmentsController, ComplaintsController, DashboardController, EnquiriesController, KioskController, FrontOfficeNotificationsController, FrontOfficeDynamicRolesController, FrontOfficePermissionsRegistryController, FrontOfficeAuthController];
+const WIRED = [VisitorsController, VisitorLogsController, EmployeesController, DepartmentsController, AppointmentsController, EnquiriesController, ComplaintsController];
+const LEGACY_ONLY = [AttachmentsController, DashboardController, KioskController, FrontOfficeNotificationsController, FrontOfficeDynamicRolesController, FrontOfficePermissionsRegistryController, FrontOfficeAuthController];
 /** Routes in a wired controller that are deliberately not open to platform tokens yet (no branch filter on them). */
-const NOT_YET = ['VisitorsController.getAudit', 'EmployeesController.updateAvailabilitySlot', 'EmployeesController.deleteAvailabilitySlot', 'EmployeesController.findAvailable', 'EmployeesController.getAppointments', 'EmployeesController.getAvailability', 'EmployeesController.createAvailability'];
+const NOT_YET = ['VisitorsController.getAudit', 'ComplaintsController.getAudit'];
 
 type Req = { key: string; scope?: string; anyBranch?: boolean; branchFrom?: unknown };
 const routesOf = (controllers: Array<new (...a: never[]) => unknown>) =>
@@ -42,8 +41,8 @@ const routesOf = (controllers: Array<new (...a: never[]) => unknown>) =>
 const all = routesOf(WIRED as never);
 const open = all.filter((r) => !NOT_YET.includes(r.id));
 
-describe('Front Office routes and platform permissions (visitors, visits, people to meet, departments)', () => {
-  it('there are routes to check (the controllers were found)', () => expect(all.length).toBeGreaterThanOrEqual(18));
+describe('Front Office routes and platform permissions (visitors, visits, people to meet, departments, appointments, enquiries, complaints)', () => {
+  it('there are routes to check (the controllers were found)', () => expect(all.length).toBeGreaterThanOrEqual(50));
 
   it.each(open.map((r) => [r.id, r]))('%s asks for a platform permission that exists in the contract and belongs to erp.front_office', (_n, r) => {
     const route = r as (typeof all)[number];
@@ -66,7 +65,7 @@ describe('Front Office routes and platform permissions (visitors, visits, people
   });
 
   it('adding a visitor, a person to meet or a visit can name a branch; every read and edit is filtered by branch, never tenant-level by accident', () => {
-    const creates = ['VisitorsController.create', 'VisitorLogsController.checkIn', 'EmployeesController.create'].map((id) => open.find((r) => r.id === id)!);
+    const creates = ['VisitorsController.create', 'VisitorLogsController.checkIn', 'EmployeesController.create', 'AppointmentsController.create', 'EnquiriesController.create', 'ComplaintsController.create'].map((id) => open.find((r) => r.id === id)!);
     for (const r of creates) expect(r.req).toMatchObject({ branchFrom: { body: 'branch_id' }, anyBranch: true });
     for (const r of open.filter((x) => x.controller !== 'DepartmentsController' && !creates.includes(x))) {
       expect(r.req!.anyBranch).toBe(true);
