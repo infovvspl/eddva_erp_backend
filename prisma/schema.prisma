@@ -4661,6 +4661,8 @@ enum HostelNotificationStatus {
 model HostelBlock {
   block_id       Int              @id @default(autoincrement())
   institute_id   String
+  /// The branch this belongs to; NULL = the whole institute (every record from before branch-wise hostel).
+  branch_id String?
   name           String
   gender_type    HostelGenderType
   total_floors   Int              @default(1)
@@ -4677,6 +4679,7 @@ model HostelBlock {
 
   @@index([institute_id, is_active])
   @@index([institute_id, gender_type])
+  @@index([institute_id, branch_id])
   @@map("hostel_blocks")
 }
 
@@ -4732,6 +4735,8 @@ model HostelBed {
 model HostelResident {
   resident_id    Int                  @id @default(autoincrement())
   institute_id   String
+  /// The branch this belongs to; NULL = the whole institute (every record from before branch-wise hostel).
+  branch_id String?
   student_ref    String
   admission_no   String?
   student_name   String
@@ -4763,6 +4768,7 @@ model HostelResident {
   @@unique([institute_id, admission_no])
   @@index([institute_id, status])
   @@index([institute_id, student_name])
+  @@index([institute_id, branch_id])
   @@map("hostel_residents")
 }
 
@@ -4944,6 +4950,8 @@ model HostelMessAttendance {
 model HostelComplaint {
   complaint_id     Int                     @id @default(autoincrement())
   institute_id     String
+  /// The branch this belongs to; NULL = the whole institute (every record from before branch-wise hostel).
+  branch_id String?
   resident_id      Int?
   resident         HostelResident?         @relation(fields: [resident_id], references: [resident_id], onDelete: Restrict)
   room_id          Int?
@@ -4967,6 +4975,7 @@ model HostelComplaint {
   @@index([institute_id, status, priority])
   @@index([assigned_to, status])
   @@index([room_id])
+  @@index([institute_id, branch_id])
   @@map("hostel_complaints")
 }
 

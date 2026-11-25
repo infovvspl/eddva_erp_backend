@@ -20,6 +20,9 @@ import { HostelInstituteAdminViewOnlyGuard } from '../auth/hostel-institute-admi
 import { HostelPermissionsGuard } from '../auth/hostel-permissions.guard';
 import { RequirePermission } from '../auth/require-permissions.decorator';
 import { HostelUser } from '../auth/hostel-user.decorator';
+import type { HoActor } from '../common/ho-actor';
+import { PlatformOrLegacyGuard } from '../../platform-auth/platform-or-legacy.guard';
+import { RequirePlatformPermission } from '../../platform-auth/require-platform-permission';
 import type { HostelPlatformUser } from '../auth/hostel-auth.service';
 import { PageQueryDto } from '../common/page-query.dto';
 import { ResidentsService } from './residents.service';
@@ -44,9 +47,11 @@ import {
 @ApiTags('Hostel / Residents & Allotment')
 @ApiBearerAuth()
 @UseGuards(
-  HostelJwtGuard,
-  HostelInstituteAdminViewOnlyGuard,
-  HostelPermissionsGuard,
+  PlatformOrLegacyGuard(
+    HostelJwtGuard,
+    HostelInstituteAdminViewOnlyGuard,
+    HostelPermissionsGuard,
+  ),
 )
 @Controller('api/hostel/residents')
 export class ResidentsController {
@@ -64,8 +69,9 @@ export class ResidentsController {
     summary:
       'Register a student as a hostel resident (links to the school student record via student_ref)',
   })
+  @RequirePlatformPermission('erp.hostel.resident.manage', { scope: 'branch', branchFrom: { body: 'branch_id' }, anyBranch: true })
   create(
-    @HostelUser() user: HostelPlatformUser,
+    @HostelUser() user: HoActor,
     @Body() dto: CreateHostelResidentDto,
   ) {
     return this.svc.create(user, dto);
@@ -77,22 +83,24 @@ export class ResidentsController {
     summary:
       'List/search residents — filter by status, gender, block, room, academic year, or unallotted only',
   })
+  @RequirePlatformPermission('erp.hostel.resident.view', { scope: 'branch', anyBranch: true })
   findAll(
-    @HostelUser() user: HostelPlatformUser,
+    @HostelUser() user: HoActor,
     @Query() query: QueryHostelResidentDto,
   ) {
-    return this.svc.findAll(user.institute_id, query);
+    return this.svc.findAll(user, query);
   }
 
   @Get(':id')
   @RequirePermission({ resource: 'residents', action: 'read' })
   @ApiOperation({ summary: 'Get a resident with their current allotment' })
   @ApiParam({ name: 'id', example: 1 })
+  @RequirePlatformPermission('erp.hostel.resident.view', { scope: 'branch', anyBranch: true })
   findOne(
-    @HostelUser() user: HostelPlatformUser,
+    @HostelUser() user: HoActor,
     @Param('id', ParseIntPipe) id: number,
   ) {
-    return this.svc.findOne(user.institute_id, id);
+    return this.svc.findOne(user, id);
   }
 
   @Patch(':id')
@@ -101,8 +109,9 @@ export class ResidentsController {
     summary: 'Update resident/guardian details (student_ref is fixed)',
   })
   @ApiParam({ name: 'id', example: 1 })
+  @RequirePlatformPermission('erp.hostel.resident.manage', { scope: 'branch', anyBranch: true })
   update(
-    @HostelUser() user: HostelPlatformUser,
+    @HostelUser() user: HoActor,
     @Param('id', ParseIntPipe) id: number,
     @Body() dto: UpdateHostelResidentDto,
   ) {
@@ -116,8 +125,9 @@ export class ResidentsController {
       'Suspend an active resident (unused pending/approved gate passes are cancelled)',
   })
   @ApiParam({ name: 'id', example: 1 })
+  @RequirePlatformPermission('erp.hostel.resident.suspend', { scope: 'branch', anyBranch: true })
   suspend(
-    @HostelUser() user: HostelPlatformUser,
+    @HostelUser() user: HoActor,
     @Param('id', ParseIntPipe) id: number,
     @Body() dto: SuspendResidentDto,
   ) {
@@ -128,8 +138,9 @@ export class ResidentsController {
   @RequirePermission({ resource: 'residents', action: 'suspend' })
   @ApiOperation({ summary: 'Reinstate a suspended resident' })
   @ApiParam({ name: 'id', example: 1 })
+  @RequirePlatformPermission('erp.hostel.resident.suspend', { scope: 'branch', anyBranch: true })
   reinstate(
-    @HostelUser() user: HostelPlatformUser,
+    @HostelUser() user: HoActor,
     @Param('id', ParseIntPipe) id: number,
     @Body() dto: ReinstateResidentDto,
   ) {
@@ -142,8 +153,9 @@ export class ResidentsController {
     summary: 'Re-admit a vacated resident (keeps their history)',
   })
   @ApiParam({ name: 'id', example: 1 })
+  @RequirePlatformPermission('erp.hostel.resident.suspend', { scope: 'branch', anyBranch: true })
   readmit(
-    @HostelUser() user: HostelPlatformUser,
+    @HostelUser() user: HoActor,
     @Param('id', ParseIntPipe) id: number,
     @Body() dto: ReadmitResidentDto,
   ) {
@@ -159,8 +171,9 @@ export class ResidentsController {
       'Allot a room (and bed where the room tracks beds). Enforces one active allotment, capacity, bed availability, maintenance and gender rules',
   })
   @ApiParam({ name: 'id', example: 1 })
+  @RequirePlatformPermission('erp.hostel.allotment.manage', { scope: 'branch', anyBranch: true })
   allot(
-    @HostelUser() user: HostelPlatformUser,
+    @HostelUser() user: HoActor,
     @Param('id', ParseIntPipe) id: number,
     @Body() dto: CreateAllotmentDto,
   ) {
@@ -173,11 +186,12 @@ export class ResidentsController {
     summary: 'Current (active) allotment of the resident, or null',
   })
   @ApiParam({ name: 'id', example: 1 })
+  @RequirePlatformPermission('erp.hostel.allotment.view', { scope: 'branch', anyBranch: true })
   currentAllotment(
-    @HostelUser() user: HostelPlatformUser,
+    @HostelUser() user: HoActor,
     @Param('id', ParseIntPipe) id: number,
   ) {
-    return this.allotments.current(user.institute_id, id);
+    return this.allotments.current(user, id);
   }
 
   @Get(':id/allotment-history')
@@ -187,12 +201,13 @@ export class ResidentsController {
       'Every stay of the resident (active, vacated, transferred), newest first',
   })
   @ApiParam({ name: 'id', example: 1 })
+  @RequirePlatformPermission('erp.hostel.allotment.view', { scope: 'branch', anyBranch: true })
   allotmentHistory(
-    @HostelUser() user: HostelPlatformUser,
+    @HostelUser() user: HoActor,
     @Param('id', ParseIntPipe) id: number,
     @Query() query: PageQueryDto,
   ) {
-    return this.allotments.history(user.institute_id, id, query);
+    return this.allotments.history(user, id, query);
   }
 
   @Post(':id/vacate')
@@ -202,8 +217,9 @@ export class ResidentsController {
       'Vacate the resident: closes the active allotment (kept as history), frees the bed, marks the resident vacated. Refused while the resident is out on a gate pass',
   })
   @ApiParam({ name: 'id', example: 1 })
+  @RequirePlatformPermission('erp.hostel.allotment.manage', { scope: 'branch', anyBranch: true })
   vacate(
-    @HostelUser() user: HostelPlatformUser,
+    @HostelUser() user: HoActor,
     @Param('id', ParseIntPipe) id: number,
     @Body() dto: VacateResidentDto,
   ) {
@@ -217,8 +233,9 @@ export class ResidentsController {
       'Direct transfer to another room/bed: closes the current allotment as `transferred` and opens a new one, atomically',
   })
   @ApiParam({ name: 'id', example: 1 })
+  @RequirePlatformPermission('erp.hostel.allotment.manage', { scope: 'branch', anyBranch: true })
   transfer(
-    @HostelUser() user: HostelPlatformUser,
+    @HostelUser() user: HoActor,
     @Param('id', ParseIntPipe) id: number,
     @Body() dto: TransferResidentDto,
   ) {
@@ -229,8 +246,9 @@ export class ResidentsController {
   @RequirePermission({ resource: 'transfer_requests', action: 'create' })
   @ApiOperation({ summary: 'Raise a room transfer request for approval' })
   @ApiParam({ name: 'id', example: 1 })
+  @RequirePlatformPermission('erp.hostel.allotment.manage', { scope: 'branch', anyBranch: true })
   requestTransfer(
-    @HostelUser() user: HostelPlatformUser,
+    @HostelUser() user: HoActor,
     @Param('id', ParseIntPipe) id: number,
     @Body() dto: CreateTransferRequestDto,
   ) {
@@ -243,12 +261,13 @@ export class ResidentsController {
     summary: 'All transfer requests of the resident and their outcomes',
   })
   @ApiParam({ name: 'id', example: 1 })
+  @RequirePlatformPermission('erp.hostel.allotment.view', { scope: 'branch', anyBranch: true })
   transferHistory(
-    @HostelUser() user: HostelPlatformUser,
+    @HostelUser() user: HoActor,
     @Param('id', ParseIntPipe) id: number,
     @Query() query: QueryTransferRequestDto,
   ) {
-    return this.transfers.findAll(user.institute_id, {
+    return this.transfers.findAll(user, {
       ...query,
       resident_id: id,
     });

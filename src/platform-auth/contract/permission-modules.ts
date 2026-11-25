@@ -686,5 +686,235 @@ export const PERMISSION_MODULES: Record<string, { module: string; scopes: string
     "scopes": [
       "all"
     ]
+  },
+  "erp.hostel.block.view": {
+    "module": "erp.hostel",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.hostel.block.manage": {
+    "module": "erp.hostel",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.hostel.room.view": {
+    "module": "erp.hostel",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.hostel.room.manage": {
+    "module": "erp.hostel",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.hostel.resident.view": {
+    "module": "erp.hostel",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.hostel.resident.manage": {
+    "module": "erp.hostel",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.hostel.resident.suspend": {
+    "module": "erp.hostel",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.hostel.allotment.view": {
+    "module": "erp.hostel",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.hostel.allotment.manage": {
+    "module": "erp.hostel",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.hostel.allotment.approve": {
+    "module": "erp.hostel",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.hostel.gate_pass.view": {
+    "module": "erp.hostel",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.hostel.gate_pass.manage": {
+    "module": "erp.hostel",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.hostel.gate_pass.approve": {
+    "module": "erp.hostel",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.hostel.gate_pass.scan": {
+    "module": "erp.hostel",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.hostel.attendance.view": {
+    "module": "erp.hostel",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.hostel.attendance.mark": {
+    "module": "erp.hostel",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.hostel.visitor.view": {
+    "module": "erp.hostel",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.hostel.visitor.manage": {
+    "module": "erp.hostel",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.hostel.visitor.view_id": {
+    "module": "erp.hostel",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.hostel.mess.view": {
+    "module": "erp.hostel",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.hostel.mess.mark": {
+    "module": "erp.hostel",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.hostel.complaint.view": {
+    "module": "erp.hostel",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.hostel.complaint.manage": {
+    "module": "erp.hostel",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.hostel.complaint.assign": {
+    "module": "erp.hostel",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.hostel.discipline.view": {
+    "module": "erp.hostel",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.hostel.discipline.manage": {
+    "module": "erp.hostel",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.hostel.fee.view": {
+    "module": "erp.hostel",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.hostel.fee.invoice": {
+    "module": "erp.hostel",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.hostel.fee.record": {
+    "module": "erp.hostel",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.hostel.report.view": {
+    "module": "erp.hostel",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.hostel.dashboard.view": {
+    "module": "erp.hostel",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.hostel.config.view": {
+    "module": "erp.hostel",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.hostel.config.manage": {
+    "module": "erp.hostel",
+    "scopes": [
+      "all"
+    ]
   }
 };

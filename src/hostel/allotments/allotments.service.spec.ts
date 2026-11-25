@@ -37,7 +37,7 @@ describe('AllotmentsService', () => {
     hostelRoom: { findUnique: jest.fn() },
     $transaction: jest.fn(),
   };
-  const lookup = {
+  const lookup = { assertWritable: jest.fn(),
     resident: jest.fn(),
     lockResident: jest.fn(),
     lockRooms: jest.fn(),
@@ -91,7 +91,7 @@ describe('AllotmentsService', () => {
 
     it('delegates the invariants to the occupancy service under a resident lock, then audits', async () => {
       await service.create(actor, 7, { room_id: 11, academic_year: '2026-27' });
-      expect(lookup.lockResident).toHaveBeenCalledWith('inst-1', 7, db);
+      expect(lookup.lockResident).toHaveBeenCalledWith(actor, 7, db);
       expect(occupancy.openAllotment).toHaveBeenCalledWith(
         db,
         expect.objectContaining({
@@ -237,7 +237,7 @@ describe('TransferRequestsService', () => {
     hostelBlock: { findMany: jest.fn() },
     $transaction: jest.fn(),
   };
-  const lookup = {
+  const lookup = { assertWritable: jest.fn(),
     room: jest.fn(),
     lockResident: jest.fn(),
     resident: jest.fn(),

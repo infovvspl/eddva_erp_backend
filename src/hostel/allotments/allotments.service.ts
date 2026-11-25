@@ -1,7 +1,7 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
-import { HostelPlatformUser } from '../auth/hostel-auth.service';
+import { HoActor, HoWho, blockScope, bedScope, hoBranchOf, instituteOf, residentScope, roomScope, viaResident } from '../common/ho-actor';
 import { HostelAuditService } from '../common/hostel-audit.service';
 import { HostelLookupService } from '../common/hostel-lookup.service';
 import { HostelOccupancyService } from '../common/hostel-occupancy.service';
@@ -74,7 +74,7 @@ export class AllotmentsService {
   // ─── Create ───────────────────────────────────────────────────────────────
 
   async create(
-    actor: HostelPlatformUser,
+    actor: HoActor,
     residentId: number,
     dto: CreateAllotmentDto,
   ) {
@@ -82,19 +82,19 @@ export class AllotmentsService {
     const allotmentDate = dto.allotment_date
       ? parseDateOnly(dto.allotment_date, 'allotment_date')
       : localToday();
-    await this.lookup.resident(actor.institute_id, residentId);
+    await this.lookup.assertWritable(await this.lookup.resident(actor, residentId));
 
     const { allotment, resident } = await orConflict(
       'Resident already has an active allotment, or that bed was just taken',
       () =>
         this.prisma.$transaction(async (tx) => {
-          const resident = await this.lookup.lockResident(
-            actor.institute_id,
+          const resident = await this.lookup.lockResident(actor,
             residentId,
             tx,
           );
           const allotment = await this.occupancy.openAllotment(tx, {
             instituteId: actor.institute_id,
+            who: actor,
             resident,
             roomId: dto.room_id,
             bedId: dto.bed_id,
@@ -118,7 +118,7 @@ export class AllotmentsService {
         academic_year: allotment.academic_year,
       },
     });
-    const full = await this.findOne(actor.institute_id, allotment.allotment_id);
+    const full = await this.findOne(actor, allotment.allotment_id);
     await this.notifications.notifyGuardian(
       {
         instituteId: actor.institute_id,
@@ -134,8 +134,8 @@ export class AllotmentsService {
 
   // ─── Reads ────────────────────────────────────────────────────────────────
 
-  async findOne(instituteId: string, id: number) {
-    await this.lookup.allotment(instituteId, id);
+  async findOne(who: HoWho, id: number) {
+    await this.lookup.allotment(who, id);
     return this.prisma.hostelRoomAllotment.findFirstOrThrow({
       where: { allotment_id: id },
       include: { ...ALLOTMENT_INCLUDE, resident: true },
@@ -143,8 +143,9 @@ export class AllotmentsService {
   }
 
   /** The resident's ACTIVE allotment, or null when they are not currently placed. */
-  async current(instituteId: string, residentId: number) {
-    await this.lookup.resident(instituteId, residentId);
+  async current(who: HoWho, residentId: number) {
+    const instituteId = instituteOf(who);
+    await this.lookup.resident(who, residentId);
     return this.prisma.hostelRoomAllotment.findFirst({
       where: {
         institute_id: instituteId,
@@ -155,8 +156,9 @@ export class AllotmentsService {
     });
   }
 
-  async history(instituteId: string, residentId: number, query: PageQueryDto) {
-    await this.lookup.resident(instituteId, residentId);
+  async history(who: HoWho, residentId: number, query: PageQueryDto) {
+    const instituteId = instituteOf(who);
+    await this.lookup.resident(who, residentId);
     const { skip, take, page, limit } = parsePagination(query);
     const where: Prisma.HostelRoomAllotmentWhereInput = {
       institute_id: instituteId,
@@ -175,8 +177,9 @@ export class AllotmentsService {
     return { data, pagination: buildMeta(total, page, limit) };
   }
 
-  async roomHistory(instituteId: string, roomId: number, query: PageQueryDto) {
-    await this.lookup.room(instituteId, roomId);
+  async roomHistory(who: HoWho, roomId: number, query: PageQueryDto) {
+    const instituteId = instituteOf(who);
+    await this.lookup.room(who, roomId);
     const { skip, take, page, limit } = parsePagination(query);
     const where: Prisma.HostelRoomAllotmentWhereInput = {
       institute_id: instituteId,
@@ -204,10 +207,11 @@ export class AllotmentsService {
     return { data, pagination: buildMeta(total, page, limit) };
   }
 
-  async findAll(instituteId: string, query: QueryAllotmentDto) {
+  async findAll(who: HoWho, query: QueryAllotmentDto) {
+    const instituteId = instituteOf(who);
     const { skip, take, page, limit } = parsePagination(query);
     const range = buildDateRange(query.from, query.to);
-    const where: Prisma.HostelRoomAllotmentWhereInput = {
+    const base: Prisma.HostelRoomAllotmentWhereInput = {
       institute_id: instituteId,
       resident_id: query.resident_id,
       room_id: query.room_id,
@@ -230,6 +234,7 @@ export class AllotmentsService {
           }
         : {}),
     };
+    const where: Prisma.HostelRoomAllotmentWhereInput = { AND: [base, viaResident(who)] };
     const [data, total] = await this.prisma.$transaction([
       this.prisma.hostelRoomAllotment.findMany({
         where,
@@ -256,18 +261,17 @@ export class AllotmentsService {
   // ─── Vacate ───────────────────────────────────────────────────────────────
 
   async vacate(
-    actor: HostelPlatformUser,
+    actor: HoActor,
     residentId: number,
     dto: VacateResidentDto,
   ) {
     const vacateDate = dto.vacate_date
       ? parseDateOnly(dto.vacate_date, 'vacate_date')
       : localToday();
-    await this.lookup.resident(actor.institute_id, residentId);
+    await this.lookup.assertWritable(await this.lookup.resident(actor, residentId));
 
     const result = await this.prisma.$transaction(async (tx) => {
-      const resident = await this.lookup.lockResident(
-        actor.institute_id,
+      const resident = await this.lookup.lockResident(actor,
         residentId,
         tx,
       );
@@ -397,12 +401,11 @@ export class AllotmentsService {
    */
   async transferInTx(
     tx: Prisma.TransactionClient,
-    actor: HostelPlatformUser,
+    actor: HoActor,
     residentId: number,
     target: TransferTarget,
   ) {
-    const resident = await this.lookup.lockResident(
-      actor.institute_id,
+    const resident = await this.lookup.lockResident(actor,
       residentId,
       tx,
     );
@@ -445,6 +448,7 @@ export class AllotmentsService {
     });
     const created = await this.occupancy.openAllotment(tx, {
       instituteId: actor.institute_id,
+      who: actor,
       resident,
       roomId: target.roomId,
       bedId: target.bedId,
@@ -456,7 +460,7 @@ export class AllotmentsService {
   }
 
   async transfer(
-    actor: HostelPlatformUser,
+    actor: HoActor,
     residentId: number,
     dto: TransferResidentDto,
   ) {
@@ -464,7 +468,7 @@ export class AllotmentsService {
     const date = dto.transfer_date
       ? parseDateOnly(dto.transfer_date, 'transfer_date')
       : localToday();
-    await this.lookup.resident(actor.institute_id, residentId);
+    await this.lookup.assertWritable(await this.lookup.resident(actor, residentId));
 
     const result = await orConflict(
       'That bed was just taken or the resident already changed rooms',
@@ -497,11 +501,11 @@ export class AllotmentsService {
       result.created.room_id,
       result.created.allotment_id,
     );
-    return this.findOne(actor.institute_id, result.created.allotment_id);
+    return this.findOne(actor, result.created.allotment_id);
   }
 
   async auditTransfer(
-    actor: HostelPlatformUser,
+    actor: HoActor,
     result: {
       closed: { allotment_id: number; room_id: number };
       created: { allotment_id: number; room_id: number };

@@ -1,7 +1,7 @@
 import { HttpStatus, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
-import { HostelPlatformUser } from '../auth/hostel-auth.service';
+import { HoActor, HoWho, blockScope, bedScope, hoBranchOf, instituteOf, residentScope, roomScope, viaResident } from '../common/ho-actor';
 import { HostelAuditService } from '../common/hostel-audit.service';
 import { HostelLookupService } from '../common/hostel-lookup.service';
 import { HostelNotificationService } from '../notifications/hostel-notification.service';
@@ -50,24 +50,21 @@ export class TransferRequestsService {
   ) {}
 
   async create(
-    actor: HostelPlatformUser,
+    actor: HoActor,
     residentId: number,
     dto: CreateTransferRequestDto,
   ) {
-    const requestedRoom = await this.lookup.room(
-      actor.institute_id,
-      dto.requested_room_id,
-    );
+    const requestedRoom = await this.lookup.room(actor, dto.requested_room_id);
 
     const request = await orConflict(
       'This resident already has a pending transfer request',
       () =>
         this.prisma.$transaction(async (tx) => {
-          const resident = await this.lookup.lockResident(
-            actor.institute_id,
+          const resident = await this.lookup.lockResident(actor,
             residentId,
             tx,
           );
+          await this.lookup.assertWritable(resident, tx);
           if (resident.status !== 'active') {
             throw new BusinessException(
               'RESIDENT_NOT_ACTIVE',
@@ -153,10 +150,11 @@ export class TransferRequestsService {
     return request;
   }
 
-  async findAll(instituteId: string, query: QueryTransferRequestDto) {
+  async findAll(who: HoWho, query: QueryTransferRequestDto) {
+    const instituteId = instituteOf(who);
     const { skip, take, page, limit } = parsePagination(query);
     const range = buildDateRange(query.from, query.to);
-    const where: Prisma.HostelTransferRequestWhereInput = {
+    const base: Prisma.HostelTransferRequestWhereInput = {
       institute_id: instituteId,
       resident_id: query.resident_id,
       status: query.status,
@@ -171,6 +169,7 @@ export class TransferRequestsService {
           }
         : {}),
     };
+    const where: Prisma.HostelTransferRequestWhereInput = { AND: [base, viaResident(who)] };
     const [data, total] = await this.prisma.$transaction([
       this.prisma.hostelTransferRequest.findMany({
         where,
@@ -184,9 +183,9 @@ export class TransferRequestsService {
     return { data, pagination: buildMeta(total, page, limit) };
   }
 
-  async findOne(instituteId: string, id: number) {
+  async findOne(who: HoWho, id: number) {
     const row = await this.prisma.hostelTransferRequest.findFirst({
-      where: { transfer_id: id, institute_id: instituteId },
+      where: { AND: [{ transfer_id: id, institute_id: instituteOf(who) }, viaResident(who)] },
       include: { ...REQUEST_INCLUDE, new_allotment: true },
     });
     if (!row) throw new NotFoundException(`Transfer request #${id} not found`);
@@ -200,11 +199,12 @@ export class TransferRequestsService {
    * `pending`), so two approvers can never both move the resident.
    */
   async approve(
-    actor: HostelPlatformUser,
+    actor: HoActor,
     id: number,
     dto: ApproveTransferRequestDto,
   ) {
-    const request = await this.findOne(actor.institute_id, id);
+    const request = await this.findOne(actor, id);
+    await this.lookup.assertWritable(request);
 
     const result = await orConflict(
       'That bed was just taken; choose another bed',
@@ -276,11 +276,11 @@ export class TransferRequestsService {
       result.created.room_id,
       result.created.allotment_id,
     );
-    return this.findOne(actor.institute_id, id);
+    return this.findOne(actor, id);
   }
 
   async reject(
-    actor: HostelPlatformUser,
+    actor: HoActor,
     id: number,
     dto: RejectTransferRequestDto,
   ) {
@@ -293,22 +293,22 @@ export class TransferRequestsService {
         eventType: 'transfer_rejected',
         message: `Room transfer request for ${request.resident.student_name} was rejected: ${dto.remarks}`,
       },
-      await this.lookup.resident(actor.institute_id, request.resident_id),
+      await this.lookup.resident(actor, request.resident_id),
     );
     return request;
   }
 
-  cancel(actor: HostelPlatformUser, id: number) {
+  cancel(actor: HoActor, id: number) {
     return this.decide(actor, id, 'cancelled', undefined);
   }
 
   private async decide(
-    actor: HostelPlatformUser,
+    actor: HoActor,
     id: number,
     status: 'rejected' | 'cancelled',
     remarks?: string,
   ) {
-    await this.findOne(actor.institute_id, id);
+    await this.lookup.assertWritable(await this.findOne(actor, id));
     const claimed = await this.prisma.hostelTransferRequest.updateMany({
       where: {
         transfer_id: id,
@@ -338,6 +338,6 @@ export class TransferRequestsService {
       newStatus: status,
       reason: remarks,
     });
-    return this.findOne(actor.institute_id, id);
+    return this.findOne(actor, id);
   }
 }

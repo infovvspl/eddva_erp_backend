@@ -50,7 +50,7 @@ describe('GatePassesService', () => {
     $transaction: jest.fn(),
     $queryRaw: jest.fn(),
   };
-  const lookup = {
+  const lookup = { assertWritable: jest.fn(),
     lockGatePass: jest.fn(),
     lockResident: jest.fn(),
     resident: jest.fn(),

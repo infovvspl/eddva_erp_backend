@@ -53,7 +53,7 @@ describe('InvoicesService', () => {
     },
     $transaction: jest.fn(),
   };
-  const lookup = {
+  const lookup = { assertWritable: jest.fn(),
     resident: jest.fn(),
     feePlan: jest.fn(),
     invoice: jest.fn(),
@@ -256,7 +256,7 @@ describe('PaymentsService', () => {
     hostelFeeInvoice: { update: jest.fn() },
     $transaction: jest.fn(),
   };
-  const lookup = {
+  const lookup = { assertWritable: jest.fn(),
     invoice: jest.fn(),
     lockInvoice: jest.fn(),
     resident: jest.fn(),
@@ -458,7 +458,7 @@ describe('FeePlansService', () => {
       update: jest.fn(),
     },
   };
-  const lookup = { feePlan: jest.fn() };
+  const lookup = { assertWritable: jest.fn(), feePlan: jest.fn() };
   const audit = { log: jest.fn() };
   const service = new FeePlansService(
     db as never,

@@ -29,7 +29,7 @@ describe('AttendanceService', () => {
     hostelResident: { findMany: jest.fn() },
     hostelGatePass: { findMany: jest.fn() },
   };
-  const lookup = { resident: jest.fn() };
+  const lookup = { assertWritable: jest.fn(), resident: jest.fn() };
   const audit = { log: jest.fn() };
   const notifications = { notifyStaff: jest.fn() };
   const service = new AttendanceService(

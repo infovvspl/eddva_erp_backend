@@ -64,6 +64,10 @@ export const MODEL_SCOPES = {
   TransportRoute: withoutOwner,
   TransportDriver: withoutOwner,
   TransportPassenger: withoutOwner,
+  // Hostel (26 Nov 2026). Rooms and beds follow their block; allotments, passes, attendance, visitors, discipline and fees follow their resident.
+  HostelBlock: withOwner,
+  HostelResident: withOwner,
+  HostelComplaint: withOwner,
   Voucher: { instituteField: 'instituteId', branchField: 'branchId', ownerFields: [] },
 } as const satisfies Record<string, ModelScope>;
 

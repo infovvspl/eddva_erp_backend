@@ -7,10 +7,13 @@ import {
 } from '@prisma/client';
 import { BusinessException } from './business-exception';
 import { HostelLookupService } from './hostel-lookup.service';
+import { HoActor, HoWho, isBranchScoped } from './ho-actor';
 
 export interface OpenAllotmentInput {
   instituteId: string;
-  resident: Pick<HostelResident, 'resident_id' | 'gender' | 'status'>;
+  /** The caller: with it the room must also be inside their branches. Without it (the module login) no branch filter, as before. */
+  who?: HoActor;
+  resident: Pick<HostelResident, 'resident_id' | 'gender' | 'status'> & { branch_id?: string | null };
   roomId: number;
   bedId?: number | null;
   academicYear: string;
@@ -87,7 +90,11 @@ export class HostelOccupancyService {
       );
     }
 
-    const room = await this.lookup.room(instituteId, roomId, tx);
+    const room = await this.lookup.room((input.who ?? instituteId) as HoWho, roomId, tx);
+    // a resident can only live in a room of their own branch (a whole-institute record, with no branch, can be placed anywhere)
+    if (isBranchScoped(input.who) && resident.branch_id && room.block.branch_id && resident.branch_id !== room.block.branch_id) {
+      throw new BusinessException('BRANCH_MISMATCH', 'This resident and this room belong to different branches.');
+    }
     if (room.status === 'under_maintenance') {
       throw new BusinessException(
         'ROOM_UNDER_MAINTENANCE',

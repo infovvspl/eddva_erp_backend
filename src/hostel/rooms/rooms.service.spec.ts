@@ -30,7 +30,7 @@ describe('RoomsService', () => {
     hostelBed: { count: jest.fn(), updateMany: jest.fn() },
     $transaction: jest.fn(),
   };
-  const lookup = { block: jest.fn(), room: jest.fn(), lockRooms: jest.fn() };
+  const lookup = { assertWritable: jest.fn(), block: jest.fn(), room: jest.fn(), lockRooms: jest.fn() };
   const occupancy = { syncRoomStatus: jest.fn() };
   const audit = { log: jest.fn() };
   const service = new RoomsService(
@@ -194,7 +194,7 @@ describe('BedsService', () => {
     hostelRoomAllotment: { count: jest.fn() },
     $transaction: jest.fn(),
   };
-  const lookup = { room: jest.fn(), bed: jest.fn(), lockRooms: jest.fn() };
+  const lookup = { assertWritable: jest.fn(), room: jest.fn(), bed: jest.fn(), lockRooms: jest.fn() };
   const audit = { log: jest.fn() };
   const service = new BedsService(db as never, lookup as never, audit as never);
 

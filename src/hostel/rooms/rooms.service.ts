@@ -1,7 +1,7 @@
 import { ConflictException, Injectable } from '@nestjs/common';
 import { HostelRoomType, Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
-import { HostelPlatformUser } from '../auth/hostel-auth.service';
+import { HoActor, HoWho, blockScope, bedScope, hoBranchOf, instituteOf, residentScope, roomScope, viaResident } from '../common/ho-actor';
 import { HostelAuditService } from '../common/hostel-audit.service';
 import { HostelLookupService } from '../common/hostel-lookup.service';
 import { HostelOccupancyService } from '../common/hostel-occupancy.service';
@@ -93,8 +93,9 @@ export class RoomsService {
     }
   }
 
-  async create(actor: HostelPlatformUser, dto: CreateHostelRoomDto) {
-    const block = await this.lookup.block(actor.institute_id, dto.block_id);
+  async create(actor: HoActor, dto: CreateHostelRoomDto) {
+    const block = await this.lookup.block(actor, dto.block_id);
+    await this.lookup.assertWritable(block);
     this.assertFloorInBlock(dto.floor, block);
     assertCapacityMatchesType(dto.room_type, dto.capacity);
 
@@ -140,10 +141,11 @@ export class RoomsService {
     return room;
   }
 
-  async findAll(instituteId: string, query: QueryHostelRoomDto) {
+  async findAll(who: HoWho, query: QueryHostelRoomDto) {
+    const instituteId = instituteOf(who);
     const { skip, take, page, limit } = parsePagination(query);
     const sortBy = parseSort(query.sortBy, SORT_FIELDS, 'room_number');
-    const where: Prisma.HostelRoomWhereInput = {
+    const base: Prisma.HostelRoomWhereInput = {
       institute_id: instituteId,
       deleted_at: null,
       block_id: query.block_id,
@@ -157,6 +159,7 @@ export class RoomsService {
         ? { room_number: { contains: query.search, mode: 'insensitive' } }
         : {}),
     };
+    const where: Prisma.HostelRoomWhereInput = { AND: [base, roomScope(who)] };
     const [rows, total] = await this.prisma.$transaction([
       this.prisma.hostelRoom.findMany({
         where,
@@ -181,13 +184,14 @@ export class RoomsService {
    * "not full and not under maintenance" (the column is maintained inside every
    * allotment transaction), so this stays a plain indexed, paginated query.
    */
-  async vacancy(instituteId: string, query: QueryHostelRoomDto) {
-    return this.findAll(instituteId, { ...query, status: 'available' });
+  async vacancy(who: HoWho, query: QueryHostelRoomDto) {
+    return this.findAll(who, { ...query, status: 'available' });
   }
 
-  async findOne(instituteId: string, id: number) {
+  async findOne(who: HoWho, id: number) {
+    const instituteId = instituteOf(who);
     const room = await this.prisma.hostelRoom.findFirst({
-      where: { room_id: id, institute_id: instituteId, deleted_at: null },
+      where: { AND: [{ room_id: id, institute_id: instituteId, deleted_at: null }, roomScope(who)] },
       include: {
         block: true,
         beds: {
@@ -198,18 +202,19 @@ export class RoomsService {
       },
     });
     if (!room) {
-      await this.lookup.room(instituteId, id); // throws the standard 404
+      await this.lookup.room(who, id); // throws the standard 404
       return null;
     }
     return withOccupancy(room);
   }
 
   async update(
-    actor: HostelPlatformUser,
+    actor: HoActor,
     id: number,
     dto: UpdateHostelRoomDto,
   ) {
-    const before = await this.lookup.room(actor.institute_id, id);
+    const before = await this.lookup.room(actor, id);
+    await this.lookup.assertWritable(before);
     const blockId = dto.block_id ?? before.block_id;
     if (blockId !== before.block_id) {
       throw new BusinessException(
@@ -298,12 +303,12 @@ export class RoomsService {
       newStatus: dto.status,
       metadata: { changes: dto },
     });
-    return this.findOne(actor.institute_id, updated.room_id);
+    return this.findOne(actor, updated.room_id);
   }
 
   /** Soft delete (allotment history keeps pointing at the row). Refused while anyone lives there. */
-  async remove(actor: HostelPlatformUser, id: number) {
-    await this.lookup.room(actor.institute_id, id);
+  async remove(actor: HoActor, id: number) {
+    await this.lookup.assertWritable(await this.lookup.room(actor, id));
     await this.prisma.$transaction(async (tx) => {
       await this.lookup.lockRooms(actor.institute_id, [id], tx);
       const active = await tx.hostelRoomAllotment.count({
@@ -333,8 +338,8 @@ export class RoomsService {
   }
 
   /** Occupancy of one room: capacity, occupied, vacant, and its beds. */
-  async occupancyOf(instituteId: string, id: number) {
-    const room = await this.findOne(instituteId, id);
+  async occupancyOf(who: HoWho, id: number) {
+    const room = await this.findOne(who, id);
     const beds = room!.beds;
     return {
       room_id: room!.room_id,
@@ -352,8 +357,9 @@ export class RoomsService {
   }
 
   /** Residents currently living in the room. */
-  async currentResidents(instituteId: string, id: number) {
-    await this.lookup.room(instituteId, id);
+  async currentResidents(who: HoWho, id: number) {
+    const instituteId = instituteOf(who);
+    await this.lookup.room(who, id);
     return this.prisma.hostelRoomAllotment.findMany({
       where: { institute_id: instituteId, room_id: id, status: 'active' },
       include: {

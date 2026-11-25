@@ -2,9 +2,9 @@
 # scripts/sync-contract-files.cjs when the contract changes.
 source: eddva-contracts
 branch: feature/erp-branch-scope
-commit: cc4cdf0d368135a3d3a89bd6219c0589c9851f6f
-short: cc4cdf0
-subject: Transport: platform permission keys (vehicles, routes, drivers, passengers, fees, dashboard, fee plans) and role grants
+commit: 4431711573db29bfb6d90e2b406b457bf837af3d
+short: 4431711
+subject: Hostel: platform permission keys (blocks, rooms, residents, allotments, passes, attendance, visitors, mess, complaints, discipline, fees, reports, dashboard, set-up) and role grants
 copied: 2026-11-25
 files:
   permission-modules.ts: permissions.yaml, the module and the allowed scopes of every permission key

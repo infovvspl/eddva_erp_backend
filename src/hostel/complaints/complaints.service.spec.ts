@@ -36,7 +36,7 @@ describe('ComplaintsService', () => {
     hostelResident: { findUnique: jest.fn() },
     $transaction: jest.fn(),
   };
-  const lookup = {
+  const lookup = { assertWritable: jest.fn(),
     resident: jest.fn(),
     room: jest.fn(),
     complaint: jest.fn(),
