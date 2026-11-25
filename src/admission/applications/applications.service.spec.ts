@@ -41,6 +41,7 @@ describe('ApplicationsService', () => {
   const access = { assertPermission: jest.fn() };
   const audit = { log: jest.fn() };
   const notifications = { queue: jest.fn() };
+  const branchGate = { assertWritable: jest.fn() };
   const service = new ApplicationsService(
     db as never,
     lookup as never,
@@ -50,6 +51,7 @@ describe('ApplicationsService', () => {
     access as never,
     audit as never,
     notifications as never,
+    branchGate as never,
   );
 
   const newApplicant = { name: 'Aarav', phone: '9999999999' };
@@ -379,7 +381,7 @@ describe('ApplicationsService', () => {
         },
       } as never);
 
-      const result = await service.getStatus('inst-1', 41);
+      const result = await service.getStatus(actor, 41);
 
       expect(result.supporting.admission_fee_configured).toBe(false);
       expect(result.supporting.admission_fee.fee_structure_configured).toBe(
@@ -400,7 +402,7 @@ describe('ApplicationsService', () => {
         },
       } as never);
 
-      const result = await service.getStatus('inst-1', 41);
+      const result = await service.getStatus(actor, 41);
 
       expect(result.supporting.admission_fee_configured).toBe(true);
       expect(result.supporting.admission_fee).toMatchObject({

@@ -1,0 +1,84 @@
+import 'reflect-metadata';
+import { METHOD_METADATA } from '@nestjs/common/constants';
+import { PERMISSION_MODULES } from '../platform-auth/contract/permission-modules';
+import { PLATFORM_PERMISSION_METADATA } from '../platform-auth/require-platform-permission';
+import { ApplicantsController } from './applicants/applicants.controller';
+import { ApplicationFeesController } from './application-fees/application-fees.controller';
+import { ApplicationsController } from './applications/applications.controller';
+import { AdmissionAuthController } from './auth/admission-auth.controller';
+import { ConfirmationsController, ApplicationConfirmationController } from './confirmations/confirmations.controller';
+import { DashboardController } from './dashboard/dashboard.controller';
+import { DocumentsController } from './documents/documents.controller';
+import { EnquiriesController } from './enquiries/enquiries.controller';
+import { InterviewsController } from './interviews/interviews.controller';
+import { MeritListsController } from './merit-lists/merit-lists.controller';
+import { AdmissionNotificationsController } from './notifications/admission-notifications.controller';
+import { ProgramsController } from './programs/programs.controller';
+import { ReportsController } from './reports/reports.controller';
+import { SessionsController } from './sessions/sessions.controller';
+import { TestsController } from './tests/tests.controller';
+
+/**
+ * Admission, first slice (enquiries, applicants, applications; programs and sessions read-only): the routes that accept a platform
+ * token each ask for a platform permission of module erp.admission, so a branch-scoped platform user can never reach one by
+ * accident. Everything else in the module (documents, fees, tests, interviews, merit lists, offers, confirmations, reports, the
+ * dashboard, roles, login) stays on the module login only until its slice.
+ */
+const WIRED = [EnquiriesController, ApplicantsController, ApplicationsController, ProgramsController, SessionsController];
+const LEGACY_ONLY = [DocumentsController, ApplicationFeesController, TestsController, InterviewsController, MeritListsController, ConfirmationsController, ApplicationConfirmationController, ReportsController, DashboardController, AdmissionNotificationsController, AdmissionAuthController];
+/** Routes in a wired controller that are deliberately not open to platform tokens yet: the institute-wide lists can be read, not changed. */
+const NOT_YET = [
+  'ProgramsController.create', 'ProgramsController.update', 'ProgramsController.remove',
+  'SessionsController.create', 'SessionsController.update', 'SessionsController.remove',
+];
+
+type Req = { key: string; scope?: string; anyBranch?: boolean; branchFrom?: unknown };
+const routesOf = (controllers: Array<new (...a: never[]) => unknown>) =>
+  controllers.flatMap((c) =>
+    Object.getOwnPropertyNames(c.prototype)
+      .filter((n) => n !== 'constructor' && Reflect.getMetadata(METHOD_METADATA, (c.prototype as Record<string, unknown>)[n] as object) !== undefined)
+      .map((n) => {
+        const fn = (c.prototype as Record<string, unknown>)[n] as object;
+        return { id: `${c.name}.${n}`, controller: c.name, handler: n, method: Reflect.getMetadata(METHOD_METADATA, fn) as number, req: Reflect.getMetadata(PLATFORM_PERMISSION_METADATA, fn) as Req | undefined };
+      }),
+  );
+const all = routesOf(WIRED as never);
+const open = all.filter((r) => !NOT_YET.includes(r.id));
+
+describe('Admission routes and platform permissions (enquiries, applicants, applications, programs and sessions to read)', () => {
+  it('there are routes to check (the controllers were found)', () => expect(all.length).toBeGreaterThanOrEqual(30));
+
+  it.each(open.map((r) => [r.id, r]))('%s asks for a platform permission that exists in the contract and belongs to erp.admission', (_n, r) => {
+    const route = r as (typeof all)[number];
+    expect(route.req).toBeDefined();
+    const entry = PERMISSION_MODULES[route.req!.key];
+    expect(entry).toBeDefined();
+    expect(entry.module).toBe('erp.admission');
+  });
+
+  it('the routes not open to platform tokens carry no key (a platform token is refused there), and the list is exactly what is written above', () => {
+    const noKey = all.filter((r) => r.req === undefined).map((r) => r.id).sort();
+    expect(noKey).toEqual([...NOT_YET].sort());
+  });
+
+  it('starting an enquiry, an applicant or an application can name a branch; every other route is filtered by branch, never tenant-level by accident', () => {
+    const creates = ['EnquiriesController.create', 'ApplicantsController.create', 'ApplicationsController.create'].map((id) => open.find((r) => r.id === id)!);
+    for (const r of creates) expect(r.req).toMatchObject({ branchFrom: { body: 'branch_id' }, anyBranch: true });
+    for (const r of open.filter((x) => !creates.includes(x))) {
+      expect(r.req!.anyBranch).toBe(true);
+      expect(r.req!.scope).toBe('branch');
+    }
+  });
+
+  it('reading is never behind a manage key, and changing is never behind a view key', () => {
+    for (const r of open) {
+      const action = r.req!.key.split('.').pop();
+      if (r.method === 0) expect(['view']).toContain(action); // GET
+      else expect(['view']).not.toContain(action);
+    }
+  });
+
+  it('the routes left on the module login only carry no platform permission (a platform token cannot reach them by accident)', () => {
+    for (const r of routesOf(LEGACY_ONLY as never)) expect(r.req).toBeUndefined();
+  });
+});

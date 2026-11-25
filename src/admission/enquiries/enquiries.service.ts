@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ForbiddenException,
   HttpStatus,
   Injectable,
   NotFoundException,
@@ -9,6 +10,8 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { AdmissionPlatformUser } from '../auth/admission-auth.service';
 import { AdmissionAuditService } from '../common/admission-audit.service';
 import { AdmissionLookupService } from '../common/admission-lookup.service';
+import { AdmActor, admBranchOf, admScopeOf } from '../common/adm-actor';
+import { BranchWriteGate } from '../../platform-auth/branch-write-gate';
 import { ADM_ENTITY } from '../common/admission-entities';
 import { BusinessException } from '../common/business-exception';
 import {
@@ -51,7 +54,22 @@ export class EnquiriesService {
     private readonly lookup: AdmissionLookupService,
     private readonly applications: ApplicationsService,
     private readonly audit: AdmissionAuditService,
+    private readonly branchGate: BranchWriteGate,
   ) {}
+
+  /**
+   * Who an enquiry can be given to is the module's own team list (the module login's roles). A platform user is not on that list yet:
+   * giving an enquiry to a platform user waits until the platform user reference is written there (WP3d). Until then it is refused
+   * clearly instead of storing a person nobody can resolve.
+   */
+  private assertCanAssign(actor: AdmActor) {
+    if (actor.platform) {
+      throw new BusinessException(
+        'ASSIGN_NOT_AVAILABLE',
+        'Giving an enquiry to a team member is not available on this sign-in yet.',
+      );
+    }
+  }
 
   private assertFollowupDates(followup: Date, next?: Date | null) {
     if (next && next < followup) {
@@ -62,8 +80,15 @@ export class EnquiriesService {
     }
   }
 
-  private async assertNotConverted(instituteId: string, id: number) {
-    const enquiry = await this.lookup.enquiry(instituteId, id);
+  /** The enquiry, found only inside the caller's branches (another branch's is a 404). */
+  private scoped(actor: AdmActor, id: number) {
+    return this.lookup.enquiry(actor.institute_id, id, undefined, admScopeOf(actor, 'AdmissionEnquiry'));
+  }
+
+  /** For every change: the enquiry must be in the caller's branches, not converted, and its branch must be open. */
+  private async assertNotConverted(actor: AdmActor, id: number) {
+    const enquiry = await this.scoped(actor, id);
+    if (enquiry.branch_id) await this.branchGate.assertWritable(enquiry.branch_id);
     if (enquiry.status === 'converted') {
       throw new BusinessException(
         'ENQUIRY_ALREADY_CONVERTED',
@@ -77,15 +102,19 @@ export class EnquiriesService {
 
   // ─── Enquiry CRUD ─────────────────────────────────────────────────────────
 
-  async create(actor: AdmissionPlatformUser, dto: CreateAdmissionEnquiryDto) {
+  async create(actor: AdmActor, dto: CreateAdmissionEnquiryDto) {
     if (dto.program_id)
       await this.lookup.program(actor.institute_id, dto.program_id);
+    if (dto.assigned_to) this.assertCanAssign(actor);
     if (dto.assigned_to)
       await this.lookup.staffMember(actor.institute_id, dto.assigned_to);
+    const branch_id = admBranchOf(actor);
+    if (branch_id) await this.branchGate.assertWritable(branch_id);
 
     const enquiry = await this.prisma.admissionEnquiry.create({
       data: {
         institute_id: actor.institute_id,
+        branch_id,
         name: dto.name.trim(),
         phone: dto.phone,
         email: dto.email?.toLowerCase(),
@@ -105,12 +134,12 @@ export class EnquiriesService {
     return enquiry;
   }
 
-  async findAll(instituteId: string, query: QueryAdmissionEnquiryDto) {
+  async findAll(actor: AdmActor, query: QueryAdmissionEnquiryDto) {
     const { skip, take, page, limit } = parsePagination(query);
     const sortBy = parseSort(query.sortBy, SORT_FIELDS, 'created_at');
 
-    const where: Prisma.AdmissionEnquiryWhereInput = {
-      institute_id: instituteId,
+    const base: Prisma.AdmissionEnquiryWhereInput = {
+      institute_id: actor.institute_id,
       deleted_at: null,
       status: query.status,
       source: query.source,
@@ -135,6 +164,7 @@ export class EnquiriesService {
           }
         : {}),
     };
+    const where: Prisma.AdmissionEnquiryWhereInput = { AND: [base, admScopeOf(actor, 'AdmissionEnquiry')] };
 
     const [data, total] = await this.prisma.$transaction([
       this.prisma.admissionEnquiry.findMany({
@@ -164,9 +194,9 @@ export class EnquiriesService {
     };
   }
 
-  async findOne(instituteId: string, id: number) {
+  async findOne(actor: AdmActor, id: number) {
     const enquiry = await this.prisma.admissionEnquiry.findFirst({
-      where: { enquiry_id: id, institute_id: instituteId, deleted_at: null },
+      where: { AND: [{ enquiry_id: id, institute_id: actor.institute_id, deleted_at: null }, admScopeOf(actor, 'AdmissionEnquiry')] },
       include: {
         program: { select: { program_id: true, name: true } },
         followups: {
@@ -186,11 +216,11 @@ export class EnquiriesService {
   }
 
   async update(
-    actor: AdmissionPlatformUser,
+    actor: AdmActor,
     id: number,
     dto: UpdateAdmissionEnquiryDto,
   ) {
-    await this.assertNotConverted(actor.institute_id, id);
+    await this.assertNotConverted(actor, id);
     if (dto.program_id)
       await this.lookup.program(actor.institute_id, dto.program_id);
 
@@ -214,11 +244,12 @@ export class EnquiriesService {
   }
 
   async assign(
-    actor: AdmissionPlatformUser,
+    actor: AdmActor,
     id: number,
     dto: AssignEnquiryDto,
   ) {
-    const enquiry = await this.assertNotConverted(actor.institute_id, id);
+    this.assertCanAssign(actor);
+    const enquiry = await this.assertNotConverted(actor, id);
     const staff = await this.lookup.staffMember(
       actor.institute_id,
       dto.assigned_to,
@@ -242,11 +273,12 @@ export class EnquiriesService {
   }
 
   async changeStatus(
-    actor: AdmissionPlatformUser,
+    actor: AdmActor,
     id: number,
     dto: ChangeEnquiryStatusDto,
   ) {
-    const enquiry = await this.lookup.enquiry(actor.institute_id, id);
+    const enquiry = await this.scoped(actor, id);
+    if (enquiry.branch_id) await this.branchGate.assertWritable(enquiry.branch_id);
     const allowed = ALLOWED_TRANSITIONS[enquiry.status];
     if (!allowed.includes(dto.status)) {
       throw new BusinessException(
@@ -277,12 +309,12 @@ export class EnquiriesService {
       oldStatus: enquiry.status,
       newStatus: dto.status,
     });
-    return this.lookup.enquiry(actor.institute_id, id);
+    return this.scoped(actor, id);
   }
 
   /** Soft delete. A converted enquiry is the audit anchor of its application and cannot be deleted. */
-  async remove(actor: AdmissionPlatformUser, id: number) {
-    await this.assertNotConverted(actor.institute_id, id);
+  async remove(actor: AdmActor, id: number) {
+    await this.assertNotConverted(actor, id);
     await this.prisma.admissionEnquiry.update({
       where: { enquiry_id: id },
       data: { deleted_at: new Date() },
@@ -298,11 +330,11 @@ export class EnquiriesService {
   // ─── Follow-ups ───────────────────────────────────────────────────────────
 
   async addFollowup(
-    actor: AdmissionPlatformUser,
+    actor: AdmActor,
     id: number,
     dto: CreateFollowupDto,
   ) {
-    const enquiry = await this.assertNotConverted(actor.institute_id, id);
+    const enquiry = await this.assertNotConverted(actor, id);
     const followupDate = new Date(dto.followup_date);
     const next = dto.next_followup_date
       ? new Date(dto.next_followup_date)
@@ -341,8 +373,8 @@ export class EnquiriesService {
     return followup;
   }
 
-  async listFollowups(instituteId: string, id: number) {
-    await this.lookup.enquiry(instituteId, id);
+  async listFollowups(actor: AdmActor, id: number) {
+    await this.scoped(actor, id);
     return this.prisma.admissionEnquiryFollowup.findMany({
       where: { enquiry_id: id },
       orderBy: [{ followup_date: 'desc' }, { followup_id: 'desc' }],
@@ -350,12 +382,12 @@ export class EnquiriesService {
   }
 
   async updateFollowup(
-    actor: AdmissionPlatformUser,
+    actor: AdmActor,
     id: number,
     followupId: number,
     dto: UpdateFollowupDto,
   ) {
-    await this.assertNotConverted(actor.institute_id, id);
+    await this.assertNotConverted(actor, id);
     const existing = await this.prisma.admissionEnquiryFollowup.findFirst({
       where: { followup_id: followupId, enquiry_id: id },
     });
@@ -397,11 +429,15 @@ export class EnquiriesService {
    * enquiry → converted move all happen in one transaction.
    */
   async convert(
-    actor: AdmissionPlatformUser,
+    actor: AdmActor,
     id: number,
     dto: ConvertEnquiryDto,
   ) {
-    const enquiry = await this.lookup.enquiry(actor.institute_id, id);
+    // converting also starts an application: the module login asks for both permissions on the route; a platform token is checked here
+    if (actor.platform && actor.can?.('erp.admission.application.manage') !== true) {
+      throw new ForbiddenException('You do not have permission to start applications.');
+    }
+    const enquiry = await this.scoped(actor, id);
     const programId = dto.program_id ?? enquiry.program_id;
     if (!programId) {
       throw new BadRequestException(

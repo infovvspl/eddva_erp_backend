@@ -21,6 +21,9 @@ import { AdmissionInstituteAdminViewOnlyGuard } from '../auth/admission-institut
 import { AdmissionPermissionsGuard } from '../auth/admission-permissions.guard';
 import { RequirePermission } from '../auth/require-permissions.decorator';
 import { AdmissionUser } from '../auth/admission-user.decorator';
+import type { AdmActor } from '../common/adm-actor';
+import { PlatformOrLegacyGuard } from '../../platform-auth/platform-or-legacy.guard';
+import { RequirePlatformPermission } from '../../platform-auth/require-platform-permission';
 import type { AdmissionPlatformUser } from '../auth/admission-auth.service';
 import { ApplicationsService } from './applications.service';
 import {
@@ -33,41 +36,46 @@ import {
 @ApiTags('Admission / Applications')
 @ApiBearerAuth()
 @UseGuards(
-  AdmissionJwtGuard,
-  AdmissionInstituteAdminViewOnlyGuard,
-  AdmissionPermissionsGuard,
+  PlatformOrLegacyGuard(
+    AdmissionJwtGuard,
+    AdmissionInstituteAdminViewOnlyGuard,
+    AdmissionPermissionsGuard,
+  ),
 )
 @Controller('api/admission/applications')
 export class ApplicationsController {
   constructor(private readonly svc: ApplicationsService) {}
 
   @Post()
+  @RequirePlatformPermission('erp.admission.application.manage', { scope: 'branch', branchFrom: { body: 'branch_id' }, anyBranch: true })
   @RequirePermission({ resource: 'applications', action: 'create' })
   @ApiOperation({
     summary:
       'Create an application (draft) for a new or existing applicant, optionally linked to a source enquiry. Application number is system-generated',
   })
   create(
-    @AdmissionUser() user: AdmissionPlatformUser,
+    @AdmissionUser() user: AdmActor,
     @Body() dto: CreateApplicationDto,
   ) {
     return this.svc.create(user, dto);
   }
 
   @Get()
+  @RequirePlatformPermission('erp.admission.application.view', { scope: 'branch', anyBranch: true })
   @RequirePermission({ resource: 'applications', action: 'read' })
   @ApiOperation({
     summary:
       'List/search/filter/paginate applications with document, fee, test, interview and offer status columns',
   })
   findAll(
-    @AdmissionUser() user: AdmissionPlatformUser,
+    @AdmissionUser() user: AdmActor,
     @Query() query: QueryApplicationDto,
   ) {
-    return this.svc.findAll(user.institute_id, query);
+    return this.svc.findAll(user, query);
   }
 
   @Get(':id')
+  @RequirePlatformPermission('erp.admission.application.view', { scope: 'branch', anyBranch: true })
   @RequirePermission({ resource: 'applications', action: 'read' })
   @ApiOperation({
     summary:
@@ -75,13 +83,14 @@ export class ApplicationsController {
   })
   @ApiParam({ name: 'id', example: 1 })
   findOne(
-    @AdmissionUser() user: AdmissionPlatformUser,
+    @AdmissionUser() user: AdmActor,
     @Param('id', ParseIntPipe) id: number,
   ) {
-    return this.svc.findOne(user.institute_id, id);
+    return this.svc.findOne(user, id);
   }
 
   @Patch(':id')
+  @RequirePlatformPermission('erp.admission.application.manage', { scope: 'branch', anyBranch: true })
   @RequirePermission({ resource: 'applications', action: 'update' })
   @ApiOperation({
     summary:
@@ -89,7 +98,7 @@ export class ApplicationsController {
   })
   @ApiParam({ name: 'id', example: 1 })
   update(
-    @AdmissionUser() user: AdmissionPlatformUser,
+    @AdmissionUser() user: AdmActor,
     @Param('id', ParseIntPipe) id: number,
     @Body() dto: UpdateApplicationDto,
   ) {
@@ -97,6 +106,7 @@ export class ApplicationsController {
   }
 
   @Get(':id/status')
+  @RequirePlatformPermission('erp.admission.application.view', { scope: 'branch', anyBranch: true })
   @RequirePermission({ resource: 'applications', action: 'read' })
   @ApiOperation({
     summary:
@@ -104,13 +114,14 @@ export class ApplicationsController {
   })
   @ApiParam({ name: 'id', example: 1 })
   getStatus(
-    @AdmissionUser() user: AdmissionPlatformUser,
+    @AdmissionUser() user: AdmActor,
     @Param('id', ParseIntPipe) id: number,
   ) {
-    return this.svc.getStatus(user.institute_id, id);
+    return this.svc.getStatus(user, id);
   }
 
   @Post(':id/status')
+  @RequirePlatformPermission('erp.admission.application.manage', { scope: 'branch', anyBranch: true })
   @RequirePermission({ resource: 'applications', action: 'change_status' })
   @ApiOperation({
     summary:
@@ -118,7 +129,7 @@ export class ApplicationsController {
   })
   @ApiParam({ name: 'id', example: 1 })
   changeStatus(
-    @AdmissionUser() user: AdmissionPlatformUser,
+    @AdmissionUser() user: AdmActor,
     @Param('id', ParseIntPipe) id: number,
     @Body() dto: ChangeApplicationStatusDto,
   ) {
@@ -126,6 +137,7 @@ export class ApplicationsController {
   }
 
   @Get(':id/activity')
+  @RequirePlatformPermission('erp.admission.application.view', { scope: 'branch', anyBranch: true })
   @RequirePermission({ resource: 'applications', action: 'read' })
   @ApiOperation({
     summary:
@@ -133,20 +145,21 @@ export class ApplicationsController {
   })
   @ApiParam({ name: 'id', example: 1 })
   activity(
-    @AdmissionUser() user: AdmissionPlatformUser,
+    @AdmissionUser() user: AdmActor,
     @Param('id', ParseIntPipe) id: number,
   ) {
-    return this.svc.activity(user.institute_id, id);
+    return this.svc.activity(user, id);
   }
 
   @Delete(':id')
+  @RequirePlatformPermission('erp.admission.application.delete', { scope: 'branch', anyBranch: true })
   @RequirePermission({ resource: 'applications', action: 'delete' })
   @ApiOperation({
     summary: 'Soft-delete a draft/rejected/cancelled application',
   })
   @ApiParam({ name: 'id', example: 1 })
   remove(
-    @AdmissionUser() user: AdmissionPlatformUser,
+    @AdmissionUser() user: AdmActor,
     @Param('id', ParseIntPipe) id: number,
   ) {
     return this.svc.remove(user, id);

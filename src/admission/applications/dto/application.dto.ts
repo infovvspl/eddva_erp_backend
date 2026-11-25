@@ -16,6 +16,15 @@ import { CreateApplicantDto } from '../../applicants/dto/applicant.dto';
 export class CreateApplicationDto {
   @ApiPropertyOptional({
     description:
+      'Which branch this is for. Needed only when your role covers more than one branch; otherwise it is your branch.',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  branch_id?: string;
+
+  @ApiPropertyOptional({
+    description:
       'Existing applicant. Provide exactly one of applicant_id or applicant.',
   })
   @IsOptional()

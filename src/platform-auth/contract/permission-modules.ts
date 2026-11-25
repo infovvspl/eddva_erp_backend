@@ -140,6 +140,90 @@ export const PERMISSION_MODULES: Record<string, { module: string; scopes: string
       "all"
     ]
   },
+  "erp.admission.enquiry.view": {
+    "module": "erp.admission",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.admission.enquiry.manage": {
+    "module": "erp.admission",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.admission.enquiry.assign": {
+    "module": "erp.admission",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.admission.enquiry.convert": {
+    "module": "erp.admission",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.admission.applicant.view": {
+    "module": "erp.admission",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.admission.applicant.manage": {
+    "module": "erp.admission",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.admission.application.view": {
+    "module": "erp.admission",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.admission.application.manage": {
+    "module": "erp.admission",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.admission.application.review": {
+    "module": "erp.admission",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.admission.application.delete": {
+    "module": "erp.admission",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.admission.program.view": {
+    "module": "erp.admission",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.admission.session.view": {
+    "module": "erp.admission",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
   "erp.fees.student.view": {
     "module": "erp.fees",
     "scopes": [
