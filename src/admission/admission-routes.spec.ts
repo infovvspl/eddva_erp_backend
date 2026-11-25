@@ -4,6 +4,8 @@ import { PERMISSION_MODULES } from '../platform-auth/contract/permission-modules
 import { PLATFORM_PERMISSION_METADATA } from '../platform-auth/require-platform-permission';
 import { ApplicantsController } from './applicants/applicants.controller';
 import { ApplicationFeesController } from './application-fees/application-fees.controller';
+import { FeeStructuresController, ApplicationPaymentsController, PaymentsController } from './fees/fees.controller';
+import { ApplicationOffersController, OffersController } from './offers/offers.controller';
 import { ApplicationsController } from './applications/applications.controller';
 import { AdmissionAuthController } from './auth/admission-auth.controller';
 import { ConfirmationsController, ApplicationConfirmationController } from './confirmations/confirmations.controller';
@@ -24,10 +26,10 @@ import { TestsController } from './tests/tests.controller';
  * accident. Everything else in the module (documents, fees, tests, interviews, merit lists, offers, confirmations, reports, the
  * dashboard, roles, login) stays on the module login only until its slice.
  */
-const WIRED = [EnquiriesController, ApplicantsController, ApplicationsController, ProgramsController, SessionsController];
-const LEGACY_ONLY = [DocumentsController, ApplicationFeesController, TestsController, InterviewsController, MeritListsController, ConfirmationsController, ApplicationConfirmationController, ReportsController, DashboardController, AdmissionNotificationsController, AdmissionAuthController];
-/** Routes in a wired controller that are deliberately not open to platform tokens yet. None left in this slice. */
-const NOT_YET: string[] = [];
+const WIRED = [EnquiriesController, ApplicantsController, ApplicationsController, ProgramsController, SessionsController, DocumentsController, ApplicationFeesController, InterviewsController, ApplicationOffersController, OffersController, ApplicationConfirmationController, ConfirmationsController, FeeStructuresController, ApplicationPaymentsController, PaymentsController];
+const LEGACY_ONLY = [TestsController, MeritListsController, ReportsController, DashboardController, AdmissionNotificationsController, AdmissionAuthController];
+/** Routes in a wired controller that are deliberately not open to platform tokens yet: pushing a confirmed admission to the LMS runs as the module login. */
+const NOT_YET: string[] = ['ConfirmationsController.syncLms'];
 
 type Req = { key: string; scope?: string; anyBranch?: boolean; branchFrom?: unknown };
 const routesOf = (controllers: Array<new (...a: never[]) => unknown>) =>
@@ -42,7 +44,7 @@ const routesOf = (controllers: Array<new (...a: never[]) => unknown>) =>
 const all = routesOf(WIRED as never);
 const open = all.filter((r) => !NOT_YET.includes(r.id));
 
-describe('Admission routes and platform permissions (enquiries, applicants, applications, programs and sessions to read)', () => {
+describe('Admission routes and platform permissions (enquiries, applicants, applications, and what hangs off an application)', () => {
   it('there are routes to check (the controllers were found)', () => expect(all.length).toBeGreaterThanOrEqual(30));
 
   it.each(open.map((r) => [r.id, r]))('%s asks for a platform permission that exists in the contract and belongs to erp.admission', (_n, r) => {
@@ -59,7 +61,7 @@ describe('Admission routes and platform permissions (enquiries, applicants, appl
   });
 
   it('changing the programs and sessions (institute-wide lists) needs the config key at the whole-institute scope; reading them needs the view key of any branch', () => {
-    for (const r of all.filter((x) => x.controller === 'ProgramsController' || x.controller === 'SessionsController')) {
+    for (const r of all.filter((x) => x.controller === 'ProgramsController' || x.controller === 'SessionsController' || x.controller === 'FeeStructuresController')) {
       if (r.method === 0) expect(r.req).toMatchObject({ scope: 'branch', anyBranch: true });
       else expect(r.req).toMatchObject({ key: 'erp.admission.config.manage', scope: 'all' });
     }
@@ -68,7 +70,7 @@ describe('Admission routes and platform permissions (enquiries, applicants, appl
   it('starting an enquiry, an applicant or an application can name a branch; every other route is filtered by branch, never tenant-level by accident', () => {
     const creates = ['EnquiriesController.create', 'ApplicantsController.create', 'ApplicationsController.create'].map((id) => open.find((r) => r.id === id)!);
     for (const r of creates) expect(r.req).toMatchObject({ branchFrom: { body: 'branch_id' }, anyBranch: true });
-    for (const r of open.filter((x) => !creates.includes(x) && x.controller !== 'ProgramsController' && x.controller !== 'SessionsController')) {
+    for (const r of open.filter((x) => !creates.includes(x) && x.controller !== 'ProgramsController' && x.controller !== 'SessionsController' && x.controller !== 'FeeStructuresController')) {
       expect(r.req!.anyBranch).toBe(true);
       expect(r.req!.scope).toBe('branch');
     }

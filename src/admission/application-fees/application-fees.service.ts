@@ -8,6 +8,8 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { AdmissionPlatformUser } from '../auth/admission-auth.service';
 import { AdmissionAuditService } from '../common/admission-audit.service';
 import { AdmissionLookupService } from '../common/admission-lookup.service';
+import { AdmissionScopeService } from '../common/admission-scope.service';
+import { AdmActor, admScopeOf } from '../common/adm-actor';
 import { ADM_ENTITY } from '../common/admission-entities';
 import { BusinessException } from '../common/business-exception';
 import {
@@ -35,6 +37,7 @@ export class ApplicationFeesService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly lookup: AdmissionLookupService,
+    private readonly scopes: AdmissionScopeService,
     private readonly audit: AdmissionAuditService,
   ) {}
 
@@ -67,7 +70,7 @@ export class ApplicationFeesService {
   }
 
   async record(
-    actor: AdmissionPlatformUser,
+    actor: AdmActor,
     applicationId: number,
     dto: PayApplicationFeeDto,
   ) {
@@ -80,11 +83,7 @@ export class ApplicationFeesService {
     let replayed = false;
     try {
       payment = await this.prisma.$transaction(async (tx) => {
-        const application = await this.lookup.lockApplication(
-          actor.institute_id,
-          applicationId,
-          tx,
-        );
+        const application = await this.scopes.lock(actor, applicationId, tx);
         if (CLOSED_STATUSES.includes(application.status)) {
           throw new BusinessException(
             'APPLICATION_CLOSED',
@@ -158,8 +157,8 @@ export class ApplicationFeesService {
     return payment;
   }
 
-  async list(instituteId: string, applicationId: number) {
-    await this.lookup.application(instituteId, applicationId);
+  async list(actor: AdmActor, applicationId: number) {
+    await this.scopes.read(actor, applicationId);
     const payments = await this.prisma.admissionApplicationFeePayment.findMany({
       where: { application_id: applicationId },
       orderBy: { created_at: 'desc' },
@@ -176,7 +175,7 @@ export class ApplicationFeesService {
 
   /** Settle a pending payment to success/failed — pending is the only state that can still change. */
   async settle(
-    actor: AdmissionPlatformUser,
+    actor: AdmActor,
     applicationId: number,
     paymentId: number,
     dto: UpdateApplicationFeePaymentDto,
@@ -189,7 +188,7 @@ export class ApplicationFeesService {
     }
 
     const updated = await this.prisma.$transaction(async (tx) => {
-      await this.lookup.lockApplication(actor.institute_id, applicationId, tx);
+      await this.scopes.lock(actor, applicationId, tx);
       const payment = await tx.admissionApplicationFeePayment.findFirst({
         where: { payment_id: paymentId, application_id: applicationId },
       });

@@ -26,9 +26,19 @@ describe('ApplicationFeesService (application fee — separate from admission fe
   };
   const lookup = { lockApplication: jest.fn() };
   const audit = { log: jest.fn() };
+  // the scope service in front of the lookup mocks: for a module-login user it does exactly what the lookup did
+  const scopes = (() => {
+    const lk = lookup as unknown as Record<string, ((...a: unknown[]) => unknown) | undefined>;
+    return {
+      read: (a: { institute_id: string }, id: number, tx?: unknown) => lk.application?.(a.institute_id, id, tx),
+      write: (a: { institute_id: string }, id: number, tx?: unknown) => lk.application?.(a.institute_id, id, tx),
+      lock: (a: { institute_id: string }, id: number, tx?: unknown) => lk.lockApplication?.(a.institute_id, id, tx),
+    };
+  })();
   const service = new ApplicationFeesService(
     db as never,
     lookup as never,
+    scopes as never,
     audit as never,
   );
 
@@ -179,9 +189,19 @@ describe('AdmissionPaymentsService (admission fee → receipt)', () => {
   const audit = { log: jest.fn() };
   const notifications = { queue: jest.fn(), queueMany: jest.fn() };
   const autoPosting = { postAdmissionFee: jest.fn() };
+  // the scope service in front of the lookup mocks: for a module-login user it does exactly what the lookup did
+  const scopes = (() => {
+    const lk = lookup as unknown as Record<string, ((...a: unknown[]) => unknown) | undefined>;
+    return {
+      read: (a: { institute_id: string }, id: number, tx?: unknown) => lk.application?.(a.institute_id, id, tx),
+      write: (a: { institute_id: string }, id: number, tx?: unknown) => lk.application?.(a.institute_id, id, tx),
+      lock: (a: { institute_id: string }, id: number, tx?: unknown) => lk.lockApplication?.(a.institute_id, id, tx),
+    };
+  })();
   const service = new AdmissionPaymentsService(
     db as never,
     lookup as never,
+    scopes as never,
     numbering as never,
     audit as never,
     notifications as never,

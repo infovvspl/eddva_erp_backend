@@ -11,6 +11,8 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { AdmissionPlatformUser } from '../auth/admission-auth.service';
 import { AdmissionAuditService } from '../common/admission-audit.service';
 import { AdmissionLookupService } from '../common/admission-lookup.service';
+import { AdmissionScopeService } from '../common/admission-scope.service';
+import { AdmActor, admScopeOf } from '../common/adm-actor';
 import { ADM_ENTITY } from '../common/admission-entities';
 import { BusinessException } from '../common/business-exception';
 import { RejectDocumentDto, UploadDocumentDto } from './dto/document.dto';
@@ -47,19 +49,17 @@ export class DocumentsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly lookup: AdmissionLookupService,
+    private readonly scopes: AdmissionScopeService,
     private readonly audit: AdmissionAuditService,
   ) {}
 
   async upload(
-    actor: AdmissionPlatformUser,
+    actor: AdmActor,
     applicationId: number,
     file: Express.Multer.File | undefined,
     dto: UploadDocumentDto,
   ) {
-    const application = await this.lookup.application(
-      actor.institute_id,
-      applicationId,
-    );
+    const application = await this.scopes.write(actor, applicationId);
     if (CLOSED_STATUSES.includes(application.status)) {
       throw new BusinessException(
         'APPLICATION_CLOSED',
@@ -128,8 +128,8 @@ export class DocumentsService {
     return document;
   }
 
-  async findAll(instituteId: string, applicationId: number) {
-    await this.lookup.application(instituteId, applicationId);
+  async findAll(actor: AdmActor, applicationId: number) {
+    await this.scopes.read(actor, applicationId);
     return this.prisma.admissionApplicationDocument.findMany({
       where: { application_id: applicationId },
       orderBy: { uploaded_at: 'desc' },
@@ -137,11 +137,11 @@ export class DocumentsService {
   }
 
   async findOne(
-    instituteId: string,
+    actor: AdmActor,
     applicationId: number,
     documentId: number,
   ) {
-    await this.lookup.application(instituteId, applicationId);
+    await this.scopes.read(actor, applicationId);
     const document = await this.prisma.admissionApplicationDocument.findFirst({
       where: { document_id: documentId, application_id: applicationId },
     });
@@ -151,11 +151,11 @@ export class DocumentsService {
   }
 
   async getFileForDownload(
-    instituteId: string,
+    actor: AdmActor,
     applicationId: number,
     documentId: number,
   ) {
-    const document = await this.findOne(instituteId, applicationId, documentId);
+    const document = await this.findOne(actor, applicationId, documentId);
     const absolutePath = path.resolve(process.cwd(), document.file_url);
     // Defence in depth: never serve anything outside the admission upload root.
     if (!absolutePath.startsWith(UPLOAD_ROOT + path.sep)) {
@@ -175,16 +175,13 @@ export class DocumentsService {
    * overwriting the first reviewer's decision.
    */
   private async decide(
-    actor: AdmissionPlatformUser,
+    actor: AdmActor,
     applicationId: number,
     documentId: number,
     decision: 'verified' | 'rejected',
     reason?: string,
   ) {
-    const application = await this.lookup.application(
-      actor.institute_id,
-      applicationId,
-    );
+    const application = await this.scopes.write(actor, applicationId);
     if (CLOSED_STATUSES.includes(application.status)) {
       throw new BusinessException(
         'APPLICATION_CLOSED',
@@ -192,11 +189,7 @@ export class DocumentsService {
         { status: application.status },
       );
     }
-    const document = await this.findOne(
-      actor.institute_id,
-      applicationId,
-      documentId,
-    );
+    const document = await this.findOne(actor, applicationId, documentId);
 
     const result = await this.prisma.admissionApplicationDocument.updateMany({
       where: { document_id: documentId, verification_status: 'pending' },
@@ -239,7 +232,7 @@ export class DocumentsService {
   }
 
   verify(
-    actor: AdmissionPlatformUser,
+    actor: AdmActor,
     applicationId: number,
     documentId: number,
   ) {
@@ -247,7 +240,7 @@ export class DocumentsService {
   }
 
   reject(
-    actor: AdmissionPlatformUser,
+    actor: AdmActor,
     applicationId: number,
     documentId: number,
     dto: RejectDocumentDto,

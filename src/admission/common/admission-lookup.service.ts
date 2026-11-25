@@ -42,6 +42,7 @@ export class AdmissionLookupService {
     instituteId: string,
     id: number,
     tx: Prisma.TransactionClient,
+    scope: Where = {},
   ) {
     const locked = await tx.$queryRaw<
       Array<{ application_id: number }>
@@ -52,7 +53,7 @@ export class AdmissionLookupService {
     `);
     if (locked.length === 0)
       throw new NotFoundException(`Application #${id} not found`);
-    return this.application(instituteId, id, tx);
+    return this.application(instituteId, id, tx, scope);
   }
 
   /**

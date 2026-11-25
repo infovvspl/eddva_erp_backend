@@ -7,6 +7,7 @@ import type { AdmActor } from './adm-actor';
 /** The checks a service makes inside a handler, as platform keys. Anything not listed is refused for a platform token (fails closed). */
 const PLATFORM_KEY_FOR: Record<string, string> = {
   'applications.review': 'erp.admission.application.review',
+  'interviews.read': 'erp.admission.interview.view',
 };
 
 interface PermissionRule {

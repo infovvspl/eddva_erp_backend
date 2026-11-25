@@ -4,6 +4,8 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { AdmissionPlatformUser } from '../auth/admission-auth.service';
 import { AdmissionAuditService } from '../common/admission-audit.service';
 import { AdmissionLookupService } from '../common/admission-lookup.service';
+import { AdmissionScopeService } from '../common/admission-scope.service';
+import { AdmActor, admScopeOf } from '../common/adm-actor';
 import { AdmissionNumberingService } from '../common/admission-numbering.service';
 import { ADM_ENTITY } from '../common/admission-entities';
 import { computeFeeSummary } from '../common/admission-fee.util';
@@ -37,6 +39,7 @@ export class AdmissionPaymentsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly lookup: AdmissionLookupService,
+    private readonly scopes: AdmissionScopeService,
     private readonly numbering: AdmissionNumberingService,
     private readonly audit: AdmissionAuditService,
     private readonly notifications: AdmissionNotificationService,
@@ -54,7 +57,7 @@ export class AdmissionPaymentsService {
    * concurrent payments so the balance check cannot be raced into an overpayment.
    */
   async record(
-    actor: AdmissionPlatformUser,
+    actor: AdmActor,
     applicationId: number,
     dto: PayAdmissionFeeDto,
   ) {
@@ -77,11 +80,7 @@ export class AdmissionPaymentsService {
     let replayed = false;
     try {
       payment = await this.prisma.$transaction(async (tx) => {
-        const application = await this.lookup.lockApplication(
-          actor.institute_id,
-          applicationId,
-          tx,
-        );
+        const application = await this.scopes.lock(actor, applicationId, tx);
 
         if (dto.idempotency_key) {
           const replay = await tx.admissionPayment.findUnique({
@@ -257,11 +256,8 @@ export class AdmissionPaymentsService {
     };
   }
 
-  async listForApplication(instituteId: string, applicationId: number) {
-    const application = await this.lookup.application(
-      instituteId,
-      applicationId,
-    );
+  async listForApplication(actor: AdmActor, applicationId: number) {
+    const application = await this.scopes.read(actor, applicationId);
     const [payments, fee_summary] = await Promise.all([
       this.prisma.admissionPayment.findMany({
         where: { application_id: applicationId },
@@ -272,15 +268,16 @@ export class AdmissionPaymentsService {
     return { payments, fee_summary };
   }
 
-  async findAll(instituteId: string, query: QueryAdmissionPaymentDto) {
+  async findAll(actor: AdmActor, query: QueryAdmissionPaymentDto) {
     const { skip, take, page, limit } = parsePagination(query);
     const where: Prisma.AdmissionPaymentWhereInput = {
       application_id: query.application_id,
       payment_mode: query.payment_mode,
       payment_date: buildDateRange(query.from, query.to),
       application: {
-        institute_id: instituteId,
+        institute_id: actor.institute_id,
         deleted_at: null,
+        AND: [admScopeOf(actor, 'AdmissionApplication')],
         program_id: query.program_id,
         session_id: query.session_id,
       },
@@ -329,11 +326,11 @@ export class AdmissionPaymentsService {
   }
 
   /** Receipt view: the payment with the application/applicant it belongs to. */
-  async findOne(instituteId: string, id: number) {
+  async findOne(actor: AdmActor, id: number) {
     const payment = await this.prisma.admissionPayment.findFirst({
       where: {
         payment_id: id,
-        application: { institute_id: instituteId, deleted_at: null },
+        application: { institute_id: actor.institute_id, deleted_at: null, AND: [admScopeOf(actor, 'AdmissionApplication')], },
       },
       include: PAYMENT_INCLUDE,
     });

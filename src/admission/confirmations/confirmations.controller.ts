@@ -19,6 +19,9 @@ import { AdmissionInstituteAdminViewOnlyGuard } from '../auth/admission-institut
 import { AdmissionPermissionsGuard } from '../auth/admission-permissions.guard';
 import { RequirePermission } from '../auth/require-permissions.decorator';
 import { AdmissionUser } from '../auth/admission-user.decorator';
+import type { AdmActor } from '../common/adm-actor';
+import { PlatformOrLegacyGuard } from '../../platform-auth/platform-or-legacy.guard';
+import { RequirePlatformPermission } from '../../platform-auth/require-platform-permission';
 import type { AdmissionPlatformUser } from '../auth/admission-auth.service';
 import { ConfirmationsService } from './confirmations.service';
 import { LmsSyncService } from '../lms-sync/lms-sync.service';
@@ -36,7 +39,7 @@ const GUARDS = [
 
 @ApiTags('Admission / Confirmation')
 @ApiBearerAuth()
-@UseGuards(...GUARDS)
+@UseGuards(PlatformOrLegacyGuard(...GUARDS))
 @Controller('api/admission/applications/:applicationId')
 export class ApplicationConfirmationController {
   constructor(
@@ -51,8 +54,9 @@ export class ApplicationConfirmationController {
       'Confirm the admission (atomic). Requires an accepted offer and a fully paid admission fee; issues the enrollment number. 409 if already confirmed',
   })
   @ApiParam({ name: 'applicationId', example: 1 })
+  @RequirePlatformPermission('erp.admission.confirmation.manage', { scope: 'branch', anyBranch: true })
   async confirm(
-    @AdmissionUser() user: AdmissionPlatformUser,
+    @AdmissionUser() user: AdmActor,
     @Param('applicationId', ParseIntPipe) applicationId: number,
   ) {
     const confirmation = await this.svc.confirm(user, applicationId);
@@ -68,11 +72,12 @@ export class ApplicationConfirmationController {
       "The application's confirmation, enrollment number and Student link status",
   })
   @ApiParam({ name: 'applicationId', example: 1 })
+  @RequirePlatformPermission('erp.admission.confirmation.view', { scope: 'branch', anyBranch: true })
   get(
-    @AdmissionUser() user: AdmissionPlatformUser,
+    @AdmissionUser() user: AdmActor,
     @Param('applicationId', ParseIntPipe) applicationId: number,
   ) {
-    return this.svc.getForApplication(user.institute_id, applicationId);
+    return this.svc.getForApplication(user, applicationId);
   }
 
   @Post('confirmation/cancel')
@@ -82,8 +87,9 @@ export class ApplicationConfirmationController {
       'Cancel a confirmation (application → cancelled, seat released). Blocked once a Student is linked',
   })
   @ApiParam({ name: 'applicationId', example: 1 })
+  @RequirePlatformPermission('erp.admission.confirmation.manage', { scope: 'branch', anyBranch: true })
   cancel(
-    @AdmissionUser() user: AdmissionPlatformUser,
+    @AdmissionUser() user: AdmActor,
     @Param('applicationId', ParseIntPipe) applicationId: number,
     @Body() dto: CancelConfirmationDto,
   ) {
@@ -93,7 +99,7 @@ export class ApplicationConfirmationController {
 
 @ApiTags('Admission / Confirmation')
 @ApiBearerAuth()
-@UseGuards(...GUARDS)
+@UseGuards(PlatformOrLegacyGuard(...GUARDS))
 @Controller('api/admission/confirmations')
 export class ConfirmationsController {
   constructor(
@@ -107,22 +113,24 @@ export class ConfirmationsController {
     summary:
       'List confirmed admissions (filter by status, program, session, Student link status, date)',
   })
+  @RequirePlatformPermission('erp.admission.confirmation.view', { scope: 'branch', anyBranch: true })
   findAll(
-    @AdmissionUser() user: AdmissionPlatformUser,
+    @AdmissionUser() user: AdmActor,
     @Query() query: QueryConfirmationDto,
   ) {
-    return this.svc.findAll(user.institute_id, query);
+    return this.svc.findAll(user, query);
   }
 
   @Get(':id')
   @RequirePermission({ resource: 'confirmations', action: 'read' })
   @ApiOperation({ summary: 'Get a confirmation' })
   @ApiParam({ name: 'id', example: 1 })
+  @RequirePlatformPermission('erp.admission.confirmation.view', { scope: 'branch', anyBranch: true })
   findOne(
-    @AdmissionUser() user: AdmissionPlatformUser,
+    @AdmissionUser() user: AdmActor,
     @Param('id', ParseIntPipe) id: number,
   ) {
-    return this.svc.findOne(user.institute_id, id);
+    return this.svc.findOne(user, id);
   }
 
   @Post(':id/link-student')
@@ -132,8 +140,9 @@ export class ConfirmationsController {
       'Record the Student reference once the school core has created the Student for this confirmed admission',
   })
   @ApiParam({ name: 'id', example: 1 })
+  @RequirePlatformPermission('erp.admission.confirmation.manage', { scope: 'branch', anyBranch: true })
   linkStudent(
-    @AdmissionUser() user: AdmissionPlatformUser,
+    @AdmissionUser() user: AdmActor,
     @Param('id', ParseIntPipe) id: number,
     @Body() dto: LinkStudentDto,
   ) {
@@ -148,10 +157,10 @@ export class ConfirmationsController {
   })
   @ApiParam({ name: 'id', example: 1 })
   async syncLms(
-    @AdmissionUser() user: AdmissionPlatformUser,
+    @AdmissionUser() user: AdmActor,
     @Param('id', ParseIntPipe) id: number,
   ) {
-    await this.svc.findOne(user.institute_id, id); // tenant check + 404
+    await this.svc.findOne(user, id); // tenant check + 404
     return this.lmsSync.sync(id);
   }
 }

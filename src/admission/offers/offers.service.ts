@@ -4,6 +4,8 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { AdmissionPlatformUser } from '../auth/admission-auth.service';
 import { AdmissionAuditService } from '../common/admission-audit.service';
 import { AdmissionLookupService } from '../common/admission-lookup.service';
+import { AdmissionScopeService } from '../common/admission-scope.service';
+import { AdmActor, admScopeOf } from '../common/adm-actor';
 import { AdmissionSeatsService } from '../common/admission-seats.service';
 import { ADM_ENTITY } from '../common/admission-entities';
 import { BusinessException } from '../common/business-exception';
@@ -60,6 +62,7 @@ export class OffersService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly lookup: AdmissionLookupService,
+    private readonly scopes: AdmissionScopeService,
     private readonly seats: AdmissionSeatsService,
     private readonly audit: AdmissionAuditService,
     private readonly notifications: AdmissionNotificationService,
@@ -77,7 +80,7 @@ export class OffersService {
    * `available > 0` check.
    */
   async issue(
-    actor: AdmissionPlatformUser,
+    actor: AdmActor,
     applicationId: number,
     dto: IssueOfferDto,
   ) {
@@ -99,11 +102,7 @@ export class OffersService {
 
     const { offer, application, seat } = await this.prisma.$transaction(
       async (tx) => {
-        const app = await this.lookup.lockApplication(
-          actor.institute_id,
-          applicationId,
-          tx,
-        );
+        const app = await this.scopes.lock(actor, applicationId, tx);
         if (!OFFERABLE_STATUSES.includes(app.status)) {
           throw new BusinessException(
             'APPLICATION_NOT_OFFERABLE',
@@ -185,10 +184,7 @@ export class OffersService {
       metadata: { application_id: applicationId, offer_id: offer.offer_id },
     });
 
-    const full = await this.getForApplication(
-      actor.institute_id,
-      applicationId,
-    );
+    const full = await this.getForApplication(actor, applicationId);
     const applicant = full.application.applicant;
     await this.notifications.queue({
       instituteId: actor.institute_id,
@@ -348,10 +344,10 @@ export class OffersService {
    * whether the hourly sweep has run yet. An overdue offer met here is expired
    * on the spot (lazy expiry) so the response and stored state agree.
    */
-  async accept(actor: AdmissionPlatformUser, applicationId: number) {
+  async accept(actor: AdmActor, applicationId: number) {
     const now = new Date();
     const outcome = await this.prisma.$transaction(async (tx) => {
-      await this.lookup.lockApplication(actor.institute_id, applicationId, tx);
+      await this.scopes.lock(actor, applicationId, tx);
       const offer = await this.requireOffer(tx, applicationId);
 
       if (offer.status === 'accepted')
@@ -396,7 +392,7 @@ export class OffersService {
           newStatus: 'accepted',
           metadata: { application_id: applicationId },
         });
-        return this.getForApplication(actor.institute_id, applicationId);
+        return this.getForApplication(actor, applicationId);
       case 'expired_now':
         if (outcome.flipped)
           await this.recordExpiry(
@@ -437,13 +433,13 @@ export class OffersService {
    * application is cancelled and the seat released.
    */
   async decline(
-    actor: AdmissionPlatformUser,
+    actor: AdmActor,
     applicationId: number,
     dto: DeclineOfferDto,
   ) {
     const now = new Date();
     const outcome = await this.prisma.$transaction(async (tx) => {
-      await this.lookup.lockApplication(actor.institute_id, applicationId, tx);
+      await this.scopes.lock(actor, applicationId, tx);
       const offer = await this.requireOffer(tx, applicationId);
 
       if (offer.status === 'declined')
@@ -518,7 +514,7 @@ export class OffersService {
             offer_id: outcome.offer.offer_id,
           },
         });
-        return this.getForApplication(actor.institute_id, applicationId);
+        return this.getForApplication(actor, applicationId);
       case 'expired_now':
         if (outcome.flipped)
           await this.recordExpiry(
@@ -575,8 +571,8 @@ export class OffersService {
 
   // ─── Read ─────────────────────────────────────────────────────────────────
 
-  async getForApplication(instituteId: string, applicationId: number) {
-    await this.lookup.application(instituteId, applicationId);
+  async getForApplication(actor: AdmActor, applicationId: number) {
+    await this.scopes.read(actor, applicationId);
     const offer = await this.prisma.admissionOffer.findUnique({
       where: { application_id: applicationId },
       include: OFFER_INCLUDE,
@@ -586,11 +582,11 @@ export class OffersService {
     return withCountdown(offer);
   }
 
-  async findOne(instituteId: string, id: number) {
+  async findOne(actor: AdmActor, id: number) {
     const offer = await this.prisma.admissionOffer.findFirst({
       where: {
         offer_id: id,
-        application: { institute_id: instituteId, deleted_at: null },
+        application: { institute_id: actor.institute_id, deleted_at: null, AND: [admScopeOf(actor, 'AdmissionApplication')], },
       },
       include: OFFER_INCLUDE,
     });
@@ -598,7 +594,7 @@ export class OffersService {
     return withCountdown(offer);
   }
 
-  async findAll(instituteId: string, query: QueryOfferDto) {
+  async findAll(actor: AdmActor, query: QueryOfferDto) {
     const { skip, take, page, limit } = parsePagination(query);
     const sortBy = parseSort(query.sortBy, SORT_FIELDS, 'created_at');
     const now = new Date();
@@ -619,8 +615,9 @@ export class OffersService {
           }
         : {}),
       application: {
-        institute_id: instituteId,
+        institute_id: actor.institute_id,
         deleted_at: null,
+        AND: [admScopeOf(actor, 'AdmissionApplication')],
         program_id: query.program_id,
         session_id: query.session_id,
         ...(query.search

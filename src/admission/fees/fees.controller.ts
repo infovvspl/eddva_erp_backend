@@ -20,6 +20,9 @@ import { AdmissionInstituteAdminViewOnlyGuard } from '../auth/admission-institut
 import { AdmissionPermissionsGuard } from '../auth/admission-permissions.guard';
 import { RequirePermission } from '../auth/require-permissions.decorator';
 import { AdmissionUser } from '../auth/admission-user.decorator';
+import type { AdmActor } from '../common/adm-actor';
+import { PlatformOrLegacyGuard } from '../../platform-auth/platform-or-legacy.guard';
+import { RequirePlatformPermission } from '../../platform-auth/require-platform-permission';
 import type { AdmissionPlatformUser } from '../auth/admission-auth.service';
 import { FeeStructuresService } from './fee-structures.service';
 import { AdmissionPaymentsService } from './admission-payments.service';
@@ -39,7 +42,7 @@ const GUARDS = [
 
 @ApiTags('Admission / Admission Fee Structure')
 @ApiBearerAuth()
-@UseGuards(...GUARDS)
+@UseGuards(PlatformOrLegacyGuard(...GUARDS))
 @Controller('api/admission/fee-structures')
 export class FeeStructuresController {
   constructor(private readonly svc: FeeStructuresService) {}
@@ -49,8 +52,9 @@ export class FeeStructuresController {
   @ApiOperation({
     summary: 'Configure the admission fee for a program + session',
   })
+  @RequirePlatformPermission('erp.admission.config.manage', { scope: 'all' })
   create(
-    @AdmissionUser() user: AdmissionPlatformUser,
+    @AdmissionUser() user: AdmActor,
     @Body() dto: CreateFeeStructureDto,
   ) {
     return this.svc.create(user, dto);
@@ -59,8 +63,9 @@ export class FeeStructuresController {
   @Get()
   @RequirePermission({ resource: 'fee_structures', action: 'read' })
   @ApiOperation({ summary: 'List fee structures' })
+  @RequirePlatformPermission('erp.admission.fee_structure.view', { scope: 'branch', anyBranch: true })
   findAll(
-    @AdmissionUser() user: AdmissionPlatformUser,
+    @AdmissionUser() user: AdmActor,
     @Query() query: QueryFeeStructureDto,
   ) {
     return this.svc.findAll(user.institute_id, query);
@@ -70,8 +75,9 @@ export class FeeStructuresController {
   @RequirePermission({ resource: 'fee_structures', action: 'read' })
   @ApiOperation({ summary: 'Get a fee structure' })
   @ApiParam({ name: 'id', example: 1 })
+  @RequirePlatformPermission('erp.admission.fee_structure.view', { scope: 'branch', anyBranch: true })
   findOne(
-    @AdmissionUser() user: AdmissionPlatformUser,
+    @AdmissionUser() user: AdmActor,
     @Param('id', ParseIntPipe) id: number,
   ) {
     return this.svc.findOne(user.institute_id, id);
@@ -81,8 +87,9 @@ export class FeeStructuresController {
   @RequirePermission({ resource: 'fee_structures', action: 'update' })
   @ApiOperation({ summary: 'Update the amount / due date of a fee structure' })
   @ApiParam({ name: 'id', example: 1 })
+  @RequirePlatformPermission('erp.admission.config.manage', { scope: 'all' })
   update(
-    @AdmissionUser() user: AdmissionPlatformUser,
+    @AdmissionUser() user: AdmActor,
     @Param('id', ParseIntPipe) id: number,
     @Body() dto: UpdateFeeStructureDto,
   ) {
@@ -92,7 +99,7 @@ export class FeeStructuresController {
 
 @ApiTags('Admission / Admission Fee Payments')
 @ApiBearerAuth()
-@UseGuards(...GUARDS)
+@UseGuards(PlatformOrLegacyGuard(...GUARDS))
 @Controller('api/admission/applications/:applicationId')
 export class ApplicationPaymentsController {
   constructor(private readonly svc: AdmissionPaymentsService) {}
@@ -104,8 +111,9 @@ export class ApplicationPaymentsController {
       'Record an admission-fee payment and issue its receipt number. Requires an accepted offer; never exceeds the configured fee; supports idempotency_key',
   })
   @ApiParam({ name: 'applicationId', example: 1 })
+  @RequirePlatformPermission('erp.admission.payment.record', { scope: 'branch', anyBranch: true })
   record(
-    @AdmissionUser() user: AdmissionPlatformUser,
+    @AdmissionUser() user: AdmActor,
     @Param('applicationId', ParseIntPipe) applicationId: number,
     @Body() dto: PayAdmissionFeeDto,
   ) {
@@ -119,17 +127,18 @@ export class ApplicationPaymentsController {
       'Admission payments and fee position (required / paid / balance) for an application',
   })
   @ApiParam({ name: 'applicationId', example: 1 })
+  @RequirePlatformPermission('erp.admission.payment.view', { scope: 'branch', anyBranch: true })
   list(
-    @AdmissionUser() user: AdmissionPlatformUser,
+    @AdmissionUser() user: AdmActor,
     @Param('applicationId', ParseIntPipe) applicationId: number,
   ) {
-    return this.svc.listForApplication(user.institute_id, applicationId);
+    return this.svc.listForApplication(user, applicationId);
   }
 }
 
 @ApiTags('Admission / Admission Fee Payments')
 @ApiBearerAuth()
-@UseGuards(...GUARDS)
+@UseGuards(PlatformOrLegacyGuard(...GUARDS))
 @Controller('api/admission/payments')
 export class PaymentsController {
   constructor(private readonly svc: AdmissionPaymentsService) {}
@@ -140,21 +149,23 @@ export class PaymentsController {
     summary:
       'List admission payments with receipt numbers (search, filters, pagination)',
   })
+  @RequirePlatformPermission('erp.admission.payment.view', { scope: 'branch', anyBranch: true })
   findAll(
-    @AdmissionUser() user: AdmissionPlatformUser,
+    @AdmissionUser() user: AdmActor,
     @Query() query: QueryAdmissionPaymentDto,
   ) {
-    return this.svc.findAll(user.institute_id, query);
+    return this.svc.findAll(user, query);
   }
 
   @Get(':id')
   @RequirePermission({ resource: 'admission_payments', action: 'read' })
   @ApiOperation({ summary: 'Payment receipt details' })
   @ApiParam({ name: 'id', example: 1 })
+  @RequirePlatformPermission('erp.admission.payment.view', { scope: 'branch', anyBranch: true })
   findOne(
-    @AdmissionUser() user: AdmissionPlatformUser,
+    @AdmissionUser() user: AdmActor,
     @Param('id', ParseIntPipe) id: number,
   ) {
-    return this.svc.findOne(user.institute_id, id);
+    return this.svc.findOne(user, id);
   }
 }

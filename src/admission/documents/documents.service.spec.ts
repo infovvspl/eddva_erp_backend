@@ -21,9 +21,19 @@ describe('DocumentsService', () => {
   };
   const lookup = { application: jest.fn() };
   const audit = { log: jest.fn() };
+  // the scope service in front of the lookup mocks: for a module-login user it does exactly what the lookup did
+  const scopes = (() => {
+    const lk = lookup as unknown as Record<string, ((...a: unknown[]) => unknown) | undefined>;
+    return {
+      read: (a: { institute_id: string }, id: number, tx?: unknown) => lk.application?.(a.institute_id, id, tx),
+      write: (a: { institute_id: string }, id: number, tx?: unknown) => lk.application?.(a.institute_id, id, tx),
+      lock: (a: { institute_id: string }, id: number, tx?: unknown) => lk.lockApplication?.(a.institute_id, id, tx),
+    };
+  })();
   const service = new DocumentsService(
     db as never,
     lookup as never,
+    scopes as never,
     audit as never,
   );
 

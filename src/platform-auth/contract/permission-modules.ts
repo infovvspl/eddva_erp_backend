@@ -223,6 +223,118 @@ export const PERMISSION_MODULES: Record<string, { module: string; scopes: string
       "all"
     ]
   },
+  "erp.admission.document.view": {
+    "module": "erp.admission",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.admission.document.manage": {
+    "module": "erp.admission",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.admission.document.verify": {
+    "module": "erp.admission",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.admission.application_fee.view": {
+    "module": "erp.admission",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.admission.application_fee.record": {
+    "module": "erp.admission",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.admission.interview.view": {
+    "module": "erp.admission",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.admission.interview.manage": {
+    "module": "erp.admission",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.admission.interview.evaluate": {
+    "module": "erp.admission",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.admission.offer.view": {
+    "module": "erp.admission",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.admission.offer.manage": {
+    "module": "erp.admission",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.admission.offer.respond": {
+    "module": "erp.admission",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.admission.payment.view": {
+    "module": "erp.admission",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.admission.payment.record": {
+    "module": "erp.admission",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.admission.confirmation.view": {
+    "module": "erp.admission",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.admission.confirmation.manage": {
+    "module": "erp.admission",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.admission.fee_structure.view": {
+    "module": "erp.admission",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
   "erp.admission.session.view": {
     "module": "erp.admission",
     "scopes": [

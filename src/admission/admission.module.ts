@@ -5,6 +5,7 @@ import { AccountsCoreModule } from '../accounts/accounts-core.module';
 
 import { AdmissionAuditService } from './common/admission-audit.service';
 import { AdmissionLookupService } from './common/admission-lookup.service';
+import { AdmissionScopeService } from './common/admission-scope.service';
 import { AdmissionNumberingService } from './common/admission-numbering.service';
 import { AdmissionSeatsService } from './common/admission-seats.service';
 import { AdmissionNotificationService } from './notifications/admission-notification.service';
@@ -91,6 +92,7 @@ import { DashboardService } from './dashboard/dashboard.service';
   providers: [
     AdmissionAuditService,
     AdmissionLookupService,
+    AdmissionScopeService,
     AdmissionNumberingService,
     AdmissionSeatsService,
     AdmissionNotificationService,

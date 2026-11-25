@@ -19,6 +19,9 @@ import { AdmissionInstituteAdminViewOnlyGuard } from '../auth/admission-institut
 import { AdmissionPermissionsGuard } from '../auth/admission-permissions.guard';
 import { RequirePermission } from '../auth/require-permissions.decorator';
 import { AdmissionUser } from '../auth/admission-user.decorator';
+import type { AdmActor } from '../common/adm-actor';
+import { PlatformOrLegacyGuard } from '../../platform-auth/platform-or-legacy.guard';
+import { RequirePlatformPermission } from '../../platform-auth/require-platform-permission';
 import type { AdmissionPlatformUser } from '../auth/admission-auth.service';
 import { ApplicationFeesService } from './application-fees.service';
 import {
@@ -29,9 +32,11 @@ import {
 @ApiTags('Admission / Application Fee')
 @ApiBearerAuth()
 @UseGuards(
-  AdmissionJwtGuard,
-  AdmissionInstituteAdminViewOnlyGuard,
-  AdmissionPermissionsGuard,
+  PlatformOrLegacyGuard(
+    AdmissionJwtGuard,
+    AdmissionInstituteAdminViewOnlyGuard,
+    AdmissionPermissionsGuard,
+  ),
 )
 @Controller('api/admission/applications/:applicationId')
 export class ApplicationFeesController {
@@ -44,8 +49,9 @@ export class ApplicationFeesController {
       'Record an application-fee payment (separate from the admission fee). Supports an idempotency_key',
   })
   @ApiParam({ name: 'applicationId', example: 1 })
+  @RequirePlatformPermission('erp.admission.application_fee.record', { scope: 'branch', anyBranch: true })
   record(
-    @AdmissionUser() user: AdmissionPlatformUser,
+    @AdmissionUser() user: AdmActor,
     @Param('applicationId', ParseIntPipe) applicationId: number,
     @Body() dto: PayApplicationFeeDto,
   ) {
@@ -56,11 +62,12 @@ export class ApplicationFeesController {
   @RequirePermission({ resource: 'application_fees', action: 'read' })
   @ApiOperation({ summary: 'Application-fee payments and paid status' })
   @ApiParam({ name: 'applicationId', example: 1 })
+  @RequirePlatformPermission('erp.admission.application_fee.view', { scope: 'branch', anyBranch: true })
   list(
-    @AdmissionUser() user: AdmissionPlatformUser,
+    @AdmissionUser() user: AdmActor,
     @Param('applicationId', ParseIntPipe) applicationId: number,
   ) {
-    return this.svc.list(user.institute_id, applicationId);
+    return this.svc.list(user, applicationId);
   }
 
   @Patch('application-fee-payments/:paymentId')
@@ -70,8 +77,9 @@ export class ApplicationFeesController {
   })
   @ApiParam({ name: 'applicationId', example: 1 })
   @ApiParam({ name: 'paymentId', example: 1 })
+  @RequirePlatformPermission('erp.admission.application_fee.record', { scope: 'branch', anyBranch: true })
   settle(
-    @AdmissionUser() user: AdmissionPlatformUser,
+    @AdmissionUser() user: AdmActor,
     @Param('applicationId', ParseIntPipe) applicationId: number,
     @Param('paymentId', ParseIntPipe) paymentId: number,
     @Body() dto: UpdateApplicationFeePaymentDto,
