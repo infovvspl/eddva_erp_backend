@@ -243,6 +243,7 @@ export class AdmissionPaymentsService {
 
     await this.autoPosting.postAdmissionFee({
       instituteId: actor.institute_id,
+      branchId: application.branch_id, // the voucher is filed in the application's branch
       paymentId: payment.payment_id,
       applicationId,
       paymentDate: payment.payment_date,

@@ -16,7 +16,7 @@ function makePrisma() {
 describe('AccountsDashboardService', () => {
   it('scopes every query to the caller\'s institute', async () => {
     const prisma = makePrisma();
-    await new AccountsDashboardService(prisma as any).getSummary('inst-a');
+    await new AccountsDashboardService(prisma as any).getSummary({ institute_id: 'inst-a' } as never);
 
     expect(prisma.financialYear.findFirst.mock.calls[0][0].where.instituteId).toBe('inst-a');
     for (const call of prisma.voucher.count.mock.calls) {
@@ -32,7 +32,7 @@ describe('AccountsDashboardService', () => {
     );
     prisma.voucherEntry.groupBy.mockResolvedValue([{ accountId: 'cash1', _sum: { debitAmount: 200, creditAmount: 50 } }]);
 
-    const summary = await new AccountsDashboardService(prisma as any).getSummary('inst-a');
+    const summary = await new AccountsDashboardService(prisma as any).getSummary({ institute_id: 'inst-a' } as never);
 
     // 1000 opening (debit) + 200 debit - 50 credit = 1150
     expect(summary.totals.cash_balance).toBe(1150);
@@ -45,13 +45,13 @@ describe('AccountsDashboardService', () => {
     prisma.voucher.findMany.mockResolvedValue([
       { id: 'v1', voucherNumber: 'PV/2026-27/00001', voucherDate: new Date('2026-09-01'), narration: 'Rent', totalDebit: 5000, status: 'POSTED' },
     ]);
-    const summary = await new AccountsDashboardService(prisma as any).getSummary('inst-a');
+    const summary = await new AccountsDashboardService(prisma as any).getSummary({ institute_id: 'inst-a' } as never);
     expect(summary.recent_vouchers[0]).toMatchObject({ voucher_number: 'PV/2026-27/00001', narration: 'Rent', total_amount: 5000, status: 'POSTED' });
   });
 
   it('refuses a session with no institute', async () => {
     const prisma = makePrisma();
-    await expect(new AccountsDashboardService(prisma as any).getSummary('')).rejects.toThrow(ForbiddenException);
+    await expect(new AccountsDashboardService(prisma as any).getSummary({ institute_id: '' } as never)).rejects.toThrow(ForbiddenException);
     expect(prisma.voucher.count).not.toHaveBeenCalled();
   });
 });

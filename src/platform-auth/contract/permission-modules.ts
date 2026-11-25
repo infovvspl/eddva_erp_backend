@@ -535,5 +535,66 @@ export const PERMISSION_MODULES: Record<string, { module: string; scopes: string
       "branch",
       "all"
     ]
+  },
+  "erp.accounts.voucher.view": {
+    "module": "erp.accounts",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.accounts.voucher.manage": {
+    "module": "erp.accounts",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.accounts.voucher.post": {
+    "module": "erp.accounts",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.accounts.voucher.cancel": {
+    "module": "erp.accounts",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.accounts.report.view": {
+    "module": "erp.accounts",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.accounts.dashboard.view": {
+    "module": "erp.accounts",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.accounts.config.view": {
+    "module": "erp.accounts",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.accounts.config.manage": {
+    "module": "erp.accounts",
+    "scopes": [
+      "all"
+    ]
+  },
+  "erp.accounts.year.close": {
+    "module": "erp.accounts",
+    "scopes": [
+      "all"
+    ]
   }
 };

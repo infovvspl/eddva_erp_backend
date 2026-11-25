@@ -2873,6 +2873,8 @@ model VoucherNumberSequence {
 model Voucher {
   id                String        @id @default(uuid())
   instituteId       String?
+  /// The branch this voucher belongs to; NULL = the whole institute (every voucher from before branch-wise books).
+  branchId          String?
   voucherNumber     String
   voucherTypeId     String
   voucherType       VoucherType   @relation(fields: [voucherTypeId], references: [id])
@@ -2905,6 +2907,7 @@ model Voucher {
   @@unique([sourceModule, sourceReferenceId])
   @@index([fyId, status])
   @@index([instituteId, voucherDate])
+  @@index([instituteId, branchId])
   @@map("vouchers")
 }
 

@@ -2,9 +2,9 @@
 # scripts/sync-contract-files.cjs when the contract changes.
 source: eddva-contracts
 branch: feature/erp-branch-scope
-commit: d1941526076fbe65e2ff9efe7d6a2bebbc1afa8d
-short: d194152
-subject: Admission: keys for entrance tests, merit lists, reports, dashboard and the notification log, with role grants
+commit: e12e7eeadb77d4ec3a0e264665958c4c4dfaed82
+short: e12e7ee
+subject: Accounts: platform permission keys (vouchers, reports, dashboard, set-up, year close) and role grants
 copied: 2026-11-25
 files:
   permission-modules.ts: permissions.yaml, the module and the allowed scopes of every permission key

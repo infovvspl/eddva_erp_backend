@@ -4,6 +4,7 @@ import * as fs from 'fs';
 import { VoucherAttachmentsService } from './attachments.service';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AccountsAuditService } from '../common/accounts-audit.service';
+import { BranchWriteGate } from '../../platform-auth/branch-write-gate';
 import { AccountsPlatformUser } from '../auth/accounts-auth.service';
 
 jest.mock('fs', () => ({
@@ -37,6 +38,7 @@ describe('VoucherAttachmentsService — tenant isolation', () => {
         VoucherAttachmentsService,
         { provide: PrismaService, useValue: mockPrisma },
         { provide: AccountsAuditService, useValue: mockAudit },
+        { provide: BranchWriteGate, useValue: { assertWritable: jest.fn() } },
       ],
     }).compile();
     service = module.get(VoucherAttachmentsService);
@@ -46,7 +48,8 @@ describe('VoucherAttachmentsService — tenant isolation', () => {
     mockPrisma.voucherAttachment.findFirst.mockResolvedValue(null);
     await expect(service.getFileForDownload('att-1', actor)).rejects.toThrow(NotFoundException);
     expect(mockPrisma.voucherAttachment.findFirst).toHaveBeenCalledWith({
-      where: { id: 'att-1', voucher: { instituteId: 'inst-1' } },
+      where: { id: 'att-1', voucher: { instituteId: 'inst-1', AND: [{}] } },
+      include: { voucher: { select: { branchId: true } } },
     });
   });
 
@@ -66,11 +69,12 @@ describe('VoucherAttachmentsService — tenant isolation', () => {
   });
 
   it("removes an attachment that belongs to the caller's institute", async () => {
-    mockPrisma.voucherAttachment.findFirst.mockResolvedValue({ id: 'att-1', fileUrl: 'uploads/accounts/v1/a.pdf' });
+    mockPrisma.voucherAttachment.findFirst.mockResolvedValue({ id: 'att-1', fileUrl: 'uploads/accounts/v1/a.pdf', voucher: { branchId: null } });
 
     await expect(service.remove('att-1', actor)).resolves.toEqual({ deleted: true });
     expect(mockPrisma.voucherAttachment.findFirst).toHaveBeenCalledWith({
-      where: { id: 'att-1', voucher: { instituteId: 'inst-1' } },
+      where: { id: 'att-1', voucher: { instituteId: 'inst-1', AND: [{}] } },
+      include: { voucher: { select: { branchId: true } } },
     });
     expect(mockPrisma.voucherAttachment.delete).toHaveBeenCalledWith({ where: { id: 'att-1' } });
   });

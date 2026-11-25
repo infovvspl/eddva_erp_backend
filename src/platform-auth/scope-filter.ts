@@ -64,3 +64,39 @@ export function scopeFilter(request: unknown, model: ScopedModel, key?: string):
   const grantsMatch: Where = clauses.length > 0 ? { OR: clauses } : { [layout.branchField]: { in: [] } };
   return { AND: [{ [layout.instituteField]: access.instituteId }, grantsMatch] };
 }
+
+/** The branches a caller's grants reach for a permission key, in the shape a raw SQL report needs (see `branchCondition`). */
+export interface BranchReach {
+  /** A grant with scope `all` on "*": the whole institute, rows with no branch included. */
+  everything: boolean;
+  /** A grant on "*" at scope `branch`: every row that HAS a branch. */
+  anyWithBranch: boolean;
+  /** ERP branch ids named by the other grants. */
+  branchIds: string[];
+}
+
+/**
+ * The same rules as scopeFilter(), for code that cannot use a Prisma `where` (hand-written SQL). The `own` scope is ignored here
+ * (it fails closed): use it only for keys whose scopes are `branch` and `all`.
+ */
+export function branchReachOf(request: unknown, key?: string): BranchReach {
+  const access = platformAccessOf(request);
+  const permissionKey = key ?? access.key;
+  const reach: BranchReach = { everything: false, anyWithBranch: false, branchIds: [] };
+  const ids = new Set<string>();
+  for (const grant of access.grants) {
+    const scope = grantScope(grant, permissionKey);
+    if (scope === undefined || scope === 'own') continue;
+    if (grant.b.includes('*')) {
+      if (scope === 'all') reach.everything = true;
+      else reach.anyWithBranch = true;
+      continue;
+    }
+    for (const platformId of grant.b) {
+      const erp = access.branches.get(platformId);
+      if (erp) ids.add(erp.id);
+    }
+  }
+  reach.branchIds = [...ids];
+  return reach;
+}

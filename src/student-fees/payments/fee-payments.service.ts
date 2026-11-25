@@ -83,6 +83,7 @@ export class FeePaymentsService {
 
     await this.autoPosting.postTuitionFeePayment({
       instituteId: institute_id,
+      branchId: student.branch_id, // the voucher is filed in the student's branch
       paymentId: payment.payment_id,
       studentId: dto.student_id,
       paymentDate: payment.payment_date,

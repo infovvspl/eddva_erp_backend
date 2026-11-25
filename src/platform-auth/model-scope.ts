@@ -13,8 +13,8 @@
  * A table with no owner column cannot honour `own`: a grant whose widest scope is `own` shows nothing in it (fails closed).
  */
 export interface ModelScope {
-  instituteField: 'institute_id';
-  branchField: 'branch_id';
+  instituteField: 'institute_id' | 'instituteId';
+  branchField: 'branch_id' | 'branchId';
   /** Columns holding the platform user reference of the owner. Empty: the table cannot honour `own`. */
   ownerFields: readonly string[];
 }
@@ -57,6 +57,9 @@ export const MODEL_SCOPES = {
   FeeStudent: withoutOwner,
   FeePayment: withoutOwner,
   StaffMember: withOwner,
+  // Accounts (26 Nov 2026). A voucher is the only branch-wise table: its set-up tables (chart of accounts, cost centers, years) are institute-wide.
+  // Its columns are camelCase like the rest of the Accounts tables. Accounts keys allow only the scopes `branch` and `all`, so no owner column.
+  Voucher: { instituteField: 'instituteId', branchField: 'branchId', ownerFields: [] },
 } as const satisfies Record<string, ModelScope>;
 
 export type ScopedModel = keyof typeof MODEL_SCOPES;
