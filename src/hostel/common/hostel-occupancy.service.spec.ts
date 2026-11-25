@@ -31,7 +31,7 @@ describe('HostelOccupancyService', () => {
       updateMany: jest.fn(),
     },
   };
-  const lookup = { assertWritable: jest.fn(), assertWritable: jest.fn(), lockRooms: jest.fn(), room: jest.fn() };
+  const lookup = { assertWritable: jest.fn(), lockRooms: jest.fn(), room: jest.fn() };
   const service = new HostelOccupancyService(lookup as never);
   const open = (over: Record<string, unknown> = {}) =>
     service.openAllotment(tx as never, {

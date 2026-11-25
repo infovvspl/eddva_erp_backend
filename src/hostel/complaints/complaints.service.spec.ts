@@ -57,8 +57,8 @@ describe('ComplaintsService', () => {
       fn(db),
     );
     lookup.complaint.mockResolvedValue(complaint());
-    lookup.resident.mockResolvedValue({ resident_id: 7 });
-    lookup.room.mockResolvedValue({ room_id: 10 });
+    lookup.resident.mockResolvedValue({ resident_id: 7, branch_id: null });
+    lookup.room.mockResolvedValue({ room_id: 10, block: { branch_id: null } });
     lookup.staffMember.mockResolvedValue({
       eddva_user_id: 'w2',
       user_name: 'Walt',

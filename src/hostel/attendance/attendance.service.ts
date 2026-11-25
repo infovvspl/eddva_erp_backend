@@ -10,7 +10,7 @@ import {
   Prisma,
 } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
-import { HostelPlatformUser } from '../auth/hostel-auth.service';
+import { HoActor, HoWho, blockScope, bedScope, complaintScope, hoBranchOf, instituteOf, residentScope, roomScope, viaResident } from '../common/ho-actor';
 import { HostelAuditService } from '../common/hostel-audit.service';
 import { HostelLookupService } from '../common/hostel-lookup.service';
 import { HostelNotificationService } from '../notifications/hostel-notification.service';
@@ -94,12 +94,12 @@ export class AttendanceService {
 
   // ─── Marking ──────────────────────────────────────────────────────────────
 
-  async mark(actor: HostelPlatformUser, dto: MarkAttendanceDto) {
+  async mark(actor: HoActor, dto: MarkAttendanceDto) {
     const date = this.resolveDate(dto.attendance_date);
-    const resident = await this.lookup.resident(
-      actor.institute_id,
+    const resident = await this.lookup.resident(actor,
       dto.resident_id,
     );
+    await this.lookup.assertWritable(resident);
     if (resident.status !== 'active') {
       throw new BusinessException(
         'RESIDENT_NOT_ACTIVE',
@@ -147,7 +147,7 @@ export class AttendanceService {
    * residents or already-marked residents fail the request with the offending
    * ids listed, so a warden never ends up with a half-saved register.
    */
-  async bulk(actor: HostelPlatformUser, dto: BulkAttendanceDto) {
+  async bulk(actor: HoActor, dto: BulkAttendanceDto) {
     const date = this.resolveDate(dto.attendance_date);
     const ids = dto.entries.map((e) => e.resident_id);
     const duplicates = ids.filter((id, i) => ids.indexOf(id) !== i);
@@ -162,8 +162,8 @@ export class AttendanceService {
 
     const [residents, existing] = await Promise.all([
       this.prisma.hostelResident.findMany({
-        where: { institute_id: actor.institute_id, resident_id: { in: ids } },
-        select: { resident_id: true, status: true },
+        where: { AND: [{ institute_id: actor.institute_id, resident_id: { in: ids } }, residentScope(actor)] },
+        select: { resident_id: true, status: true, branch_id: true },
       }),
       this.prisma.hostelAttendance.findMany({
         where: {
@@ -176,6 +176,7 @@ export class AttendanceService {
       }),
     ]);
     const found = new Map(residents.map((r) => [r.resident_id, r.status]));
+    for (const branch of new Set(residents.map((r) => r.branch_id).filter((b): b is string => !!b))) await this.lookup.assertWritable({ branch_id: branch });
     const missing = ids.filter((id) => !found.has(id));
     if (missing.length > 0) {
       throw new BusinessException(
@@ -262,16 +263,17 @@ export class AttendanceService {
   }
 
   async update(
-    actor: HostelPlatformUser,
+    actor: HoActor,
     id: number,
     dto: UpdateAttendanceDto,
   ) {
     const before = await this.prisma.hostelAttendance.findFirst({
-      where: { attendance_id: id, institute_id: actor.institute_id },
+      where: { AND: [{ attendance_id: id, institute_id: actor.institute_id }, viaResident(actor)] },
     });
     if (!before) {
       throw new NotFoundException(`Attendance record #${id} not found`);
     }
+    await this.lookup.assertWritable(before);
     const updated = await this.prisma.hostelAttendance.update({
       where: { attendance_id: id },
       data: {
@@ -307,9 +309,10 @@ export class AttendanceService {
   // ─── Reads ────────────────────────────────────────────────────────────────
 
   private where(
-    instituteId: string,
+    who: HoWho,
     query: QueryAttendanceDto,
   ): Prisma.HostelAttendanceWhereInput {
+    const instituteId = instituteOf(who);
     const range = this.range(query);
     const placement: Prisma.HostelRoomAllotmentWhereInput | undefined =
       query.block_id || query.room_id
@@ -321,6 +324,7 @@ export class AttendanceService {
         : undefined;
     return {
       institute_id: instituteId,
+      AND: [viaResident(who)],
       session: query.session,
       status: query.status,
       resident_id: query.resident_id,
@@ -353,9 +357,10 @@ export class AttendanceService {
     };
   }
 
-  async findAll(instituteId: string, query: QueryAttendanceDto) {
+  async findAll(who: HoWho, query: QueryAttendanceDto) {
+    const instituteId = instituteOf(who);
     const { skip, take, page, limit } = parsePagination(query);
-    const where = this.where(instituteId, query);
+    const where = this.where(who, query);
     const [data, total] = await this.prisma.$transaction([
       this.prisma.hostelAttendance.findMany({
         where,
@@ -373,9 +378,10 @@ export class AttendanceService {
     return { data, pagination: buildMeta(total, page, limit) };
   }
 
-  async findOne(instituteId: string, id: number) {
+  async findOne(who: HoWho, id: number) {
+    const instituteId = instituteOf(who);
     const row = await this.prisma.hostelAttendance.findFirst({
-      where: { attendance_id: id, institute_id: instituteId },
+      where: { AND: [{ attendance_id: id, institute_id: instituteId }, viaResident(who)] },
       include: ATTENDANCE_INCLUDE,
     });
     if (!row) {
@@ -385,17 +391,19 @@ export class AttendanceService {
   }
 
   async residentHistory(
-    instituteId: string,
+    who: HoWho,
     residentId: number,
     query: QueryAttendanceDto,
   ) {
-    await this.lookup.resident(instituteId, residentId);
-    return this.findAll(instituteId, { ...query, resident_id: residentId });
+    const instituteId = instituteOf(who);
+    await this.lookup.resident(who, residentId);
+    return this.findAll(who, { ...query, resident_id: residentId });
   }
 
   /** Per-session tallies for a day or range, plus who is still unmarked when a single day is asked for. */
-  async summary(instituteId: string, query: QueryAttendanceDto) {
-    const where = this.where(instituteId, { ...query, status: undefined });
+  async summary(who: HoWho, query: QueryAttendanceDto) {
+    const instituteId = instituteOf(who);
+    const where = this.where(who, { ...query, status: undefined });
     const groups = await this.prisma.hostelAttendance.groupBy({
       by: ['session', 'status'],
       where,
@@ -429,7 +437,7 @@ export class AttendanceService {
     let unmarked: Record<string, number> | undefined;
     if (singleDay) {
       const active = await this.prisma.hostelResident.count({
-        where: { institute_id: instituteId, status: 'active' },
+        where: { AND: [{ institute_id: instituteId, status: 'active' }, residentScope(who)] },
       });
       unmarked = Object.fromEntries(
         Object.entries(by_session).map(([s, v]) => [
@@ -501,17 +509,18 @@ export class AttendanceService {
   }
 
   /** Absence report: absent rows in a range, each flagged with the pass that explains it (if any). */
-  async absences(instituteId: string, query: QueryAttendanceDto) {
+  async absences(who: HoWho, query: QueryAttendanceDto) {
+    const instituteId = instituteOf(who);
     const { skip, take, page, limit } = parsePagination(query);
     if (query.unaccounted_only) {
-      const all = await this.unaccountedAll(instituteId, query);
+      const all = await this.unaccountedAll(who, query);
       return {
         data: all.slice(skip, skip + take),
         pagination: buildMeta(all.length, page, limit),
       };
     }
     const where = {
-      ...this.where(instituteId, query),
+      ...this.where(who, query),
       status: 'absent' as const,
     };
     const [rows, total] = await this.prisma.$transaction([
@@ -541,11 +550,13 @@ export class AttendanceService {
    * Defaults to today; covers both sessions unless one is given.
    * Returns every match (capped at 5000) — used by the dashboard, reports and alert API.
    */
-  async unaccountedAll(instituteId: string, query: UnaccountedAbsenceQueryDto) {
+  async unaccountedAll(who: HoWho, query: UnaccountedAbsenceQueryDto) {
+    const instituteId = instituteOf(who);
     const range = this.range(query) ?? { gte: localToday(), lte: localToday() };
     const rows = await this.prisma.hostelAttendance.findMany({
       where: {
         institute_id: instituteId,
+        AND: [viaResident(who)],
         status: 'absent',
         session: query.session,
         attendance_date: range,
@@ -611,10 +622,11 @@ export class AttendanceService {
 
   /** The alert API: the same rows, in the standard paginated list shape. */
   async unaccountedAbsences(
-    instituteId: string,
+    who: HoWho,
     query: UnaccountedAbsenceQueryDto,
   ) {
-    const all = await this.unaccountedAll(instituteId, query);
+    const instituteId = instituteOf(who);
+    const all = await this.unaccountedAll(who, query);
     const { skip, take, page, limit } = parsePagination(query);
     return {
       data: all.slice(skip, skip + take),

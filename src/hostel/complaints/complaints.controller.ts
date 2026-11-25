@@ -20,6 +20,9 @@ import { HostelInstituteAdminViewOnlyGuard } from '../auth/hostel-institute-admi
 import { HostelPermissionsGuard } from '../auth/hostel-permissions.guard';
 import { RequirePermission } from '../auth/require-permissions.decorator';
 import { HostelUser } from '../auth/hostel-user.decorator';
+import type { HoActor } from '../common/ho-actor';
+import { PlatformOrLegacyGuard } from '../../platform-auth/platform-or-legacy.guard';
+import { RequirePlatformPermission } from '../../platform-auth/require-platform-permission';
 import type { HostelPlatformUser } from '../auth/hostel-auth.service';
 import { ComplaintsService } from './complaints.service';
 import {
@@ -36,9 +39,11 @@ import {
 @ApiTags('Hostel / Complaints & Maintenance')
 @ApiBearerAuth()
 @UseGuards(
-  HostelJwtGuard,
-  HostelInstituteAdminViewOnlyGuard,
-  HostelPermissionsGuard,
+  PlatformOrLegacyGuard(
+    HostelJwtGuard,
+    HostelInstituteAdminViewOnlyGuard,
+    HostelPermissionsGuard,
+  ),
 )
 @Controller('api/hostel/complaints')
 export class ComplaintsController {
@@ -49,8 +54,9 @@ export class ComplaintsController {
   @ApiOperation({
     summary: 'Register a hostel complaint (resident and/or room)',
   })
+  @RequirePlatformPermission('erp.hostel.complaint.manage', { scope: 'branch', anyBranch: true })
   create(
-    @HostelUser() user: HostelPlatformUser,
+    @HostelUser() user: HoActor,
     @Body() dto: CreateHostelComplaintDto,
   ) {
     return this.svc.create(user, dto);
@@ -62,22 +68,24 @@ export class ComplaintsController {
     summary:
       'List complaints — status, priority, category, assignee, resident, room, block, date range; most urgent first',
   })
+  @RequirePlatformPermission('erp.hostel.complaint.view', { scope: 'branch', anyBranch: true })
   findAll(
-    @HostelUser() user: HostelPlatformUser,
+    @HostelUser() user: HoActor,
     @Query() query: QueryHostelComplaintDto,
   ) {
-    return this.svc.findAll(user.institute_id, query);
+    return this.svc.findAll(user, query);
   }
 
   @Get(':id')
   @RequirePermission({ resource: 'complaints', action: 'read' })
   @ApiOperation({ summary: 'Get a complaint with its update timeline' })
   @ApiParam({ name: 'id', example: 1 })
+  @RequirePlatformPermission('erp.hostel.complaint.view', { scope: 'branch', anyBranch: true })
   findOne(
-    @HostelUser() user: HostelPlatformUser,
+    @HostelUser() user: HoActor,
     @Param('id', ParseIntPipe) id: number,
   ) {
-    return this.svc.findOne(user.institute_id, id);
+    return this.svc.findOne(user, id);
   }
 
   @Patch(':id')
@@ -86,8 +94,9 @@ export class ComplaintsController {
     summary: 'Edit category/description/priority (not once closed)',
   })
   @ApiParam({ name: 'id', example: 1 })
+  @RequirePlatformPermission('erp.hostel.complaint.manage', { scope: 'branch', anyBranch: true })
   update(
-    @HostelUser() user: HostelPlatformUser,
+    @HostelUser() user: HoActor,
     @Param('id', ParseIntPipe) id: number,
     @Body() dto: UpdateHostelComplaintDto,
   ) {
@@ -100,8 +109,9 @@ export class ComplaintsController {
     summary: 'Assign / reassign to an active hostel staff member',
   })
   @ApiParam({ name: 'id', example: 1 })
+  @RequirePlatformPermission('erp.hostel.complaint.assign', { scope: 'branch', anyBranch: true })
   assign(
-    @HostelUser() user: HostelPlatformUser,
+    @HostelUser() user: HoActor,
     @Param('id', ParseIntPipe) id: number,
     @Body() dto: AssignHostelComplaintDto,
   ) {
@@ -115,8 +125,9 @@ export class ComplaintsController {
       'Change status: open → in_progress → resolved → closed (resolved may be re-opened to in_progress). Use /resolve and /close for those two',
   })
   @ApiParam({ name: 'id', example: 1 })
+  @RequirePlatformPermission('erp.hostel.complaint.manage', { scope: 'branch', anyBranch: true })
   changeStatus(
-    @HostelUser() user: HostelPlatformUser,
+    @HostelUser() user: HoActor,
     @Param('id', ParseIntPipe) id: number,
     @Body() dto: ChangeHostelComplaintStatusDto,
   ) {
@@ -129,8 +140,9 @@ export class ComplaintsController {
     summary: 'Resolve (resolution notes required, stamps resolved_at)',
   })
   @ApiParam({ name: 'id', example: 1 })
+  @RequirePlatformPermission('erp.hostel.complaint.manage', { scope: 'branch', anyBranch: true })
   resolve(
-    @HostelUser() user: HostelPlatformUser,
+    @HostelUser() user: HoActor,
     @Param('id', ParseIntPipe) id: number,
     @Body() dto: ResolveHostelComplaintDto,
   ) {
@@ -141,8 +153,9 @@ export class ComplaintsController {
   @RequirePermission({ resource: 'complaints', action: 'close' })
   @ApiOperation({ summary: 'Close a complaint (final)' })
   @ApiParam({ name: 'id', example: 1 })
+  @RequirePlatformPermission('erp.hostel.complaint.manage', { scope: 'branch', anyBranch: true })
   close(
-    @HostelUser() user: HostelPlatformUser,
+    @HostelUser() user: HoActor,
     @Param('id', ParseIntPipe) id: number,
     @Body() dto: CloseHostelComplaintDto,
   ) {
@@ -153,8 +166,9 @@ export class ComplaintsController {
   @RequirePermission({ resource: 'complaints', action: 'update' })
   @ApiOperation({ summary: 'Add a note to the complaint timeline' })
   @ApiParam({ name: 'id', example: 1 })
+  @RequirePlatformPermission('erp.hostel.complaint.manage', { scope: 'branch', anyBranch: true })
   addUpdate(
-    @HostelUser() user: HostelPlatformUser,
+    @HostelUser() user: HoActor,
     @Param('id', ParseIntPipe) id: number,
     @Body() dto: CreateHostelComplaintUpdateDto,
   ) {
@@ -168,11 +182,12 @@ export class ComplaintsController {
       'Full timeline: notes, assignments and status changes (newest first)',
   })
   @ApiParam({ name: 'id', example: 1 })
+  @RequirePlatformPermission('erp.hostel.complaint.view', { scope: 'branch', anyBranch: true })
   listUpdates(
-    @HostelUser() user: HostelPlatformUser,
+    @HostelUser() user: HoActor,
     @Param('id', ParseIntPipe) id: number,
   ) {
-    return this.svc.listUpdates(user.institute_id, id);
+    return this.svc.listUpdates(user, id);
   }
 
   @Get(':id/history')
@@ -181,10 +196,11 @@ export class ComplaintsController {
     summary: 'Status / assignment / priority changes only, oldest first',
   })
   @ApiParam({ name: 'id', example: 1 })
+  @RequirePlatformPermission('erp.hostel.complaint.view', { scope: 'branch', anyBranch: true })
   history(
-    @HostelUser() user: HostelPlatformUser,
+    @HostelUser() user: HoActor,
     @Param('id', ParseIntPipe) id: number,
   ) {
-    return this.svc.history(user.institute_id, id);
+    return this.svc.history(user, id);
   }
 }

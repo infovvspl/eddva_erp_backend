@@ -6,7 +6,7 @@ import {
 } from '@nestjs/common';
 import { HostelGatePassStatus, HostelResident, Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
-import { HostelPlatformUser } from '../auth/hostel-auth.service';
+import { HoActor, HoWho, blockScope, bedScope, complaintScope, hoBranchOf, instituteOf, residentScope, roomScope, viaResident } from '../common/ho-actor';
 import { HostelAuditService } from '../common/hostel-audit.service';
 import { HostelLookupService } from '../common/hostel-lookup.service';
 import { HostelNumberingService } from '../common/hostel-numbering.service';
@@ -175,7 +175,7 @@ export class GatePassesService {
 
   // ─── Create ───────────────────────────────────────────────────────────────
 
-  async create(actor: HostelPlatformUser, dto: CreateGatePassDto) {
+  async create(actor: HoActor, dto: CreateGatePassDto) {
     const out = parseDateTime(dto.requested_out_at, 'requested_out_at');
     const back = parseDateTime(dto.expected_return_at, 'expected_return_at');
     const now = new Date();
@@ -213,14 +213,13 @@ export class GatePassesService {
         'A day outing must return within 24 hours; use a weekend or home leave for longer',
       );
     }
-    await this.lookup.resident(actor.institute_id, dto.resident_id);
+    await this.lookup.assertWritable(await this.lookup.resident(actor, dto.resident_id));
 
     let pass: PassWithResident;
     let resident: HostelResident;
     try {
       ({ pass, resident } = await this.prisma.$transaction(async (tx) => {
-        const resident = await this.lookup.lockResident(
-          actor.institute_id,
+        const resident = await this.lookup.lockResident(actor,
           dto.resident_id,
           tx,
         );
@@ -290,9 +289,10 @@ export class GatePassesService {
 
   // ─── Reads ────────────────────────────────────────────────────────────────
 
-  async findOne(instituteId: string, id: number) {
+  async findOne(who: HoWho, id: number) {
+    const instituteId = instituteOf(who);
     const pass = await this.prisma.hostelGatePass.findFirst({
-      where: { gate_pass_id: id, institute_id: instituteId },
+      where: { AND: [{ gate_pass_id: id, institute_id: instituteId }, viaResident(who)] },
       include: PASS_INCLUDE,
     });
     if (!pass) throw new NotFoundException(`Gate pass #${id} not found`);
@@ -328,12 +328,14 @@ export class GatePassesService {
   }
 
   private listWhere(
-    instituteId: string,
+    who: HoWho,
     query: QueryGatePassDto,
   ): Prisma.HostelGatePassWhereInput {
+    const instituteId = instituteOf(who);
     const range = buildDateRange(query.from, query.to);
     return {
       institute_id: instituteId,
+      AND: [viaResident(who)],
       status: query.status,
       pass_type: query.pass_type,
       resident_id: query.resident_id,
@@ -393,36 +395,40 @@ export class GatePassesService {
     };
   }
 
-  findAll(instituteId: string, query: QueryGatePassDto) {
-    return this.page(query, this.listWhere(instituteId, query));
+  findAll(who: HoWho, query: QueryGatePassDto) {
+    const instituteId = instituteOf(who);
+    return this.page(query, this.listWhere(who, query));
   }
 
   residentHistory(
-    instituteId: string,
+    who: HoWho,
     residentId: number,
     query: QueryGatePassDto,
   ) {
+    const instituteId = instituteOf(who);
     return this.page(
       query,
-      this.listWhere(instituteId, { ...query, resident_id: residentId }),
+      this.listWhere(who, { ...query, resident_id: residentId }),
     );
   }
 
-  pending(instituteId: string, query: QueryGatePassDto) {
+  pending(who: HoWho, query: QueryGatePassDto) {
+    const instituteId = instituteOf(who);
     return this.page(
       query,
-      { ...this.listWhere(instituteId, query), status: 'pending' },
+      { ...this.listWhere(who, query), status: 'pending' },
       'requested_out_at',
       'asc',
     );
   }
 
   /** Residents physically outside: status out or overdue. */
-  outNow(instituteId: string, query: QueryGatePassDto) {
+  outNow(who: HoWho, query: QueryGatePassDto) {
+    const instituteId = instituteOf(who);
     return this.page(
       query,
       {
-        ...this.listWhere(instituteId, query),
+        ...this.listWhere(who, query),
         status: { in: ['out', 'overdue'] },
       },
       'expected_return_at',
@@ -434,9 +440,11 @@ export class GatePassesService {
   static overdueWhere(
     instituteId: string,
     now: Date,
+    who?: HoWho,
   ): Prisma.HostelGatePassWhereInput {
     return {
       institute_id: instituteId,
+      AND: [viaResident(who)],
       actual_return_at: null,
       OR: [
         { status: 'overdue' },
@@ -445,13 +453,14 @@ export class GatePassesService {
     };
   }
 
-  overdue(instituteId: string, query: QueryGatePassDto) {
+  overdue(who: HoWho, query: QueryGatePassDto) {
+    const instituteId = instituteOf(who);
     return this.page(
       query,
       {
         AND: [
-          this.listWhere(instituteId, { ...query, status: undefined }),
-          GatePassesService.overdueWhere(instituteId, new Date()),
+          this.listWhere(who, { ...query, status: undefined }),
+          GatePassesService.overdueWhere(instituteId, new Date(), who),
         ],
       },
       'expected_return_at',
@@ -460,14 +469,15 @@ export class GatePassesService {
   }
 
   /** Passes touching today: out today, expected back today, or actually moved today. */
-  today(instituteId: string, query: QueryGatePassDto) {
+  today(who: HoWho, query: QueryGatePassDto) {
+    const instituteId = instituteOf(who);
     const { start, end } = dayRange(localToday());
     const inDay = { gte: start, lt: end };
     return this.page(
       query,
       {
         AND: [
-          this.listWhere(instituteId, {
+          this.listWhere(who, {
             ...query,
             from: undefined,
             to: undefined,
@@ -489,13 +499,13 @@ export class GatePassesService {
 
   // ─── Approval ─────────────────────────────────────────────────────────────
 
-  async approve(actor: HostelPlatformUser, id: number, remarks?: string) {
+  async approve(actor: HoActor, id: number, remarks?: string) {
     const pass = await this.prisma.$transaction(async (tx) => {
-      const current = await this.lookup.lockGatePass(
-        actor.institute_id,
+      const current = await this.lookup.lockGatePass(actor,
         id,
         tx,
       );
+      await this.lookup.assertWritable(current, tx);
       assertTransition(
         GATE_PASS_TRANSITIONS,
         current.status,
@@ -508,8 +518,7 @@ export class GatePassesService {
           'The pass window has already ended; it can no longer be approved',
         );
       }
-      const resident = await this.lookup.lockResident(
-        actor.institute_id,
+      const resident = await this.lookup.lockResident(actor,
         current.resident_id,
         tx,
       );
@@ -558,7 +567,7 @@ export class GatePassesService {
     return this.decorate(pass);
   }
 
-  async reject(actor: HostelPlatformUser, id: number, remarks: string) {
+  async reject(actor: HoActor, id: number, remarks: string) {
     return this.closeUnused(
       actor,
       id,
@@ -568,7 +577,7 @@ export class GatePassesService {
     );
   }
 
-  async cancel(actor: HostelPlatformUser, id: number, remarks?: string) {
+  async cancel(actor: HoActor, id: number, remarks?: string) {
     return this.closeUnused(
       actor,
       id,
@@ -579,18 +588,18 @@ export class GatePassesService {
   }
 
   private async closeUnused(
-    actor: HostelPlatformUser,
+    actor: HoActor,
     id: number,
     to: 'rejected' | 'cancelled',
     remarks: string | undefined,
     eventType: string,
   ) {
     const { pass, from } = await this.prisma.$transaction(async (tx) => {
-      const current = await this.lookup.lockGatePass(
-        actor.institute_id,
+      const current = await this.lookup.lockGatePass(actor,
         id,
         tx,
       );
+      await this.lookup.assertWritable(current, tx);
       assertTransition(GATE_PASS_TRANSITIONS, current.status, to, 'Gate pass');
       const pass = await tx.hostelGatePass.update({
         where: { gate_pass_id: id },
@@ -663,7 +672,7 @@ export class GatePassesService {
   }
 
   scanOutByNumber(
-    actor: HostelPlatformUser,
+    actor: HoActor,
     passNo: string,
     scan: GateScanDto,
   ) {
@@ -672,7 +681,7 @@ export class GatePassesService {
     );
   }
 
-  scanInByNumber(actor: HostelPlatformUser, passNo: string, scan: GateScanDto) {
+  scanInByNumber(actor: HoActor, passNo: string, scan: GateScanDto) {
     return this.passByNumber(actor.institute_id, passNo).then((id) =>
       this.scanIn(actor, id, scan),
     );
@@ -682,19 +691,18 @@ export class GatePassesService {
    * Gate-verified departure. Only an approved, in-window pass of an active
    * resident can be used, exactly once.
    */
-  async scanOut(actor: HostelPlatformUser, id: number, scan: GateScanDto) {
+  async scanOut(actor: HoActor, id: number, scan: GateScanDto) {
     const now = new Date();
 
     let outcome: { pass: PassWithResident; expired: boolean };
     try {
       outcome = await this.prisma.$transaction(async (tx) => {
-        const current = await this.lookup.lockGatePass(
-          actor.institute_id,
+        const current = await this.lookup.lockGatePass(actor,
           id,
           tx,
         );
-        const resident = await this.lookup.lockResident(
-          actor.institute_id,
+      await this.lookup.assertWritable(current, tx);
+        const resident = await this.lookup.lockResident(actor,
           current.resident_id,
           tx,
         );
@@ -821,14 +829,14 @@ export class GatePassesService {
   }
 
   /** Gate-verified return. A resident can only be scanned in against the pass they actually left on. */
-  async scanIn(actor: HostelPlatformUser, id: number, scan: GateScanDto) {
+  async scanIn(actor: HoActor, id: number, scan: GateScanDto) {
     const now = new Date();
     const { pass, previous } = await this.prisma.$transaction(async (tx) => {
-      const current = await this.lookup.lockGatePass(
-        actor.institute_id,
+      const current = await this.lookup.lockGatePass(actor,
         id,
         tx,
       );
+      await this.lookup.assertWritable(current, tx);
       const full = await tx.hostelGatePass.findFirstOrThrow({
         where: { gate_pass_id: id },
         include: PASS_INCLUDE,

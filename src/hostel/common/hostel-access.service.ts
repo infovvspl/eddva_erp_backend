@@ -28,6 +28,11 @@ export function isHostelAdmin(actor: HostelPlatformUser): boolean {
  */
 @Injectable()
 export class HostelAccessService {
+  /** Checks a service makes inside a handler, as platform keys. Anything not listed is refused for a platform token (fails closed). */
+  private static readonly PLATFORM_KEY_FOR: Record<string, string> = {
+    'visitors.view_id': 'erp.hostel.visitor.view_id',
+  };
+
   constructor(private readonly prisma: PrismaService) {}
 
   async getPermissionRules(
@@ -57,6 +62,11 @@ export class HostelAccessService {
     resource: string,
     action: string,
   ): Promise<boolean> {
+    const platform = actor as { platform?: boolean; can?: (key: string) => boolean };
+    if (platform.platform) {
+      const key = HostelAccessService.PLATFORM_KEY_FOR[`${resource}.${action}`];
+      return key !== undefined && platform.can?.(key) === true;
+    }
     if (isHostelAdmin(actor)) return true;
     const { rules } = await this.getPermissionRules(actor);
     return rules.some(

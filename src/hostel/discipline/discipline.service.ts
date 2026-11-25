@@ -1,7 +1,7 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
-import { HostelPlatformUser } from '../auth/hostel-auth.service';
+import { HoActor, HoWho, blockScope, bedScope, complaintScope, hoBranchOf, instituteOf, residentScope, roomScope, viaResident } from '../common/ho-actor';
 import { HostelAuditService } from '../common/hostel-audit.service';
 import { HostelLookupService } from '../common/hostel-lookup.service';
 import { HOSTEL_ENTITY } from '../common/hostel-entities';
@@ -48,11 +48,11 @@ export class DisciplineService {
 
   /** A linked pass must exist in this institute and belong to the same resident. */
   private async assertPassBelongsTo(
-    instituteId: string,
+    who: HoWho,
     residentId: number,
     gatePassId: number,
   ) {
-    const pass = await this.lookup.gatePass(instituteId, gatePassId);
+    const pass = await this.lookup.gatePass(who, gatePassId);
     if (pass.resident_id !== residentId) {
       throw new BusinessException(
         'GATE_PASS_RESIDENT_MISMATCH',
@@ -64,11 +64,11 @@ export class DisciplineService {
   }
 
   async create(
-    actor: HostelPlatformUser,
+    actor: HoActor,
     residentId: number,
     dto: CreateDisciplineRecordDto,
   ) {
-    await this.lookup.resident(actor.institute_id, residentId);
+    await this.lookup.assertWritable(await this.lookup.resident(actor, residentId));
     const incidentDate = parseDateOnly(dto.incident_date, 'incident_date');
     if (incidentDate.getTime() > localToday().getTime()) {
       throw new BusinessException(
@@ -89,8 +89,7 @@ export class DisciplineService {
       );
     }
     if (dto.gate_pass_id) {
-      await this.assertPassBelongsTo(
-        actor.institute_id,
+      await this.assertPassBelongsTo(actor,
         residentId,
         dto.gate_pass_id,
       );
@@ -127,10 +126,11 @@ export class DisciplineService {
     return record;
   }
 
-  async findAll(instituteId: string, query: QueryDisciplineDto) {
+  async findAll(who: HoWho, query: QueryDisciplineDto) {
+    const instituteId = instituteOf(who);
     const { skip, take, page, limit } = parsePagination(query);
     const range = buildDateRange(query.from, query.to);
-    const where: Prisma.HostelDisciplineRecordWhereInput = {
+    const base: Prisma.HostelDisciplineRecordWhereInput = {
       institute_id: instituteId,
       resident_id: query.resident_id,
       category: query.category,
@@ -150,6 +150,7 @@ export class DisciplineService {
           }
         : {}),
     };
+    const where: Prisma.HostelDisciplineRecordWhereInput = { AND: [base, viaResident(who)] };
     const [data, total] = await this.prisma.$transaction([
       this.prisma.hostelDisciplineRecord.findMany({
         where,
@@ -164,17 +165,19 @@ export class DisciplineService {
   }
 
   async residentHistory(
-    instituteId: string,
+    who: HoWho,
     residentId: number,
     query: QueryDisciplineDto,
   ) {
-    await this.lookup.resident(instituteId, residentId);
-    return this.findAll(instituteId, { ...query, resident_id: residentId });
+    const instituteId = instituteOf(who);
+    await this.lookup.resident(who, residentId);
+    return this.findAll(who, { ...query, resident_id: residentId });
   }
 
-  async findOne(instituteId: string, id: number) {
+  async findOne(who: HoWho, id: number) {
+    const instituteId = instituteOf(who);
     const record = await this.prisma.hostelDisciplineRecord.findFirst({
-      where: { record_id: id, institute_id: instituteId },
+      where: { AND: [{ record_id: id, institute_id: instituteId }, viaResident(who)] },
       include: RECORD_INCLUDE,
     });
     if (!record)
@@ -184,13 +187,13 @@ export class DisciplineService {
 
   /** Attach (or, if none yet, set) the gate pass an incident relates to — e.g. to trace repeated late returns. */
   async linkGatePass(
-    actor: HostelPlatformUser,
+    actor: HoActor,
     id: number,
     gatePassId: number,
   ) {
-    const record = await this.findOne(actor.institute_id, id);
-    await this.assertPassBelongsTo(
-      actor.institute_id,
+    const record = await this.findOne(actor, id);
+    await this.lookup.assertWritable(record);
+    await this.assertPassBelongsTo(actor,
       record.resident_id,
       gatePassId,
     );
