@@ -46,6 +46,7 @@ export class SessionsController {
   constructor(private readonly svc: SessionsService) {}
 
   @Post()
+  @RequirePlatformPermission('erp.admission.config.manage', { scope: 'all' })
   @RequirePermission({ resource: 'sessions', action: 'create' })
   @ApiOperation({ summary: 'Create an academic session' })
   create(
@@ -79,6 +80,7 @@ export class SessionsController {
   }
 
   @Patch(':id')
+  @RequirePlatformPermission('erp.admission.config.manage', { scope: 'all' })
   @RequirePermission({ resource: 'sessions', action: 'update' })
   @ApiOperation({
     summary: 'Update an academic session (status changes included)',
@@ -93,6 +95,7 @@ export class SessionsController {
   }
 
   @Delete(':id')
+  @RequirePlatformPermission('erp.admission.config.manage', { scope: 'all' })
   @RequirePermission({ resource: 'sessions', action: 'delete' })
   @ApiOperation({ summary: 'Soft-delete a session that has no applications' })
   @ApiParam({ name: 'id', example: 1 })

@@ -217,6 +217,12 @@ export const PERMISSION_MODULES: Record<string, { module: string; scopes: string
       "all"
     ]
   },
+  "erp.admission.config.manage": {
+    "module": "erp.admission",
+    "scopes": [
+      "all"
+    ]
+  },
   "erp.admission.session.view": {
     "module": "erp.admission",
     "scopes": [

@@ -26,11 +26,8 @@ import { TestsController } from './tests/tests.controller';
  */
 const WIRED = [EnquiriesController, ApplicantsController, ApplicationsController, ProgramsController, SessionsController];
 const LEGACY_ONLY = [DocumentsController, ApplicationFeesController, TestsController, InterviewsController, MeritListsController, ConfirmationsController, ApplicationConfirmationController, ReportsController, DashboardController, AdmissionNotificationsController, AdmissionAuthController];
-/** Routes in a wired controller that are deliberately not open to platform tokens yet: the institute-wide lists can be read, not changed. */
-const NOT_YET = [
-  'ProgramsController.create', 'ProgramsController.update', 'ProgramsController.remove',
-  'SessionsController.create', 'SessionsController.update', 'SessionsController.remove',
-];
+/** Routes in a wired controller that are deliberately not open to platform tokens yet. None left in this slice. */
+const NOT_YET: string[] = [];
 
 type Req = { key: string; scope?: string; anyBranch?: boolean; branchFrom?: unknown };
 const routesOf = (controllers: Array<new (...a: never[]) => unknown>) =>
@@ -61,10 +58,17 @@ describe('Admission routes and platform permissions (enquiries, applicants, appl
     expect(noKey).toEqual([...NOT_YET].sort());
   });
 
+  it('changing the programs and sessions (institute-wide lists) needs the config key at the whole-institute scope; reading them needs the view key of any branch', () => {
+    for (const r of all.filter((x) => x.controller === 'ProgramsController' || x.controller === 'SessionsController')) {
+      if (r.method === 0) expect(r.req).toMatchObject({ scope: 'branch', anyBranch: true });
+      else expect(r.req).toMatchObject({ key: 'erp.admission.config.manage', scope: 'all' });
+    }
+  });
+
   it('starting an enquiry, an applicant or an application can name a branch; every other route is filtered by branch, never tenant-level by accident', () => {
     const creates = ['EnquiriesController.create', 'ApplicantsController.create', 'ApplicationsController.create'].map((id) => open.find((r) => r.id === id)!);
     for (const r of creates) expect(r.req).toMatchObject({ branchFrom: { body: 'branch_id' }, anyBranch: true });
-    for (const r of open.filter((x) => !creates.includes(x))) {
+    for (const r of open.filter((x) => !creates.includes(x) && x.controller !== 'ProgramsController' && x.controller !== 'SessionsController')) {
       expect(r.req!.anyBranch).toBe(true);
       expect(r.req!.scope).toBe('branch');
     }

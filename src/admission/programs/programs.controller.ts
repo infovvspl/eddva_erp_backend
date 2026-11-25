@@ -46,6 +46,7 @@ export class ProgramsController {
   constructor(private readonly svc: ProgramsService) {}
 
   @Post()
+  @RequirePlatformPermission('erp.admission.config.manage', { scope: 'all' })
   @RequirePermission({ resource: 'programs', action: 'create' })
   @ApiOperation({
     summary: 'Create a program (class/course being admitted into)',
@@ -81,6 +82,7 @@ export class ProgramsController {
   }
 
   @Patch(':id')
+  @RequirePlatformPermission('erp.admission.config.manage', { scope: 'all' })
   @RequirePermission({ resource: 'programs', action: 'update' })
   @ApiOperation({
     summary:
@@ -96,6 +98,7 @@ export class ProgramsController {
   }
 
   @Delete(':id')
+  @RequirePlatformPermission('erp.admission.config.manage', { scope: 'all' })
   @RequirePermission({ resource: 'programs', action: 'delete' })
   @ApiOperation({
     summary: 'Soft-delete a program with no applications/enquiries',
