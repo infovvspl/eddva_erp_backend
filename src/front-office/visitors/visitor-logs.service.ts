@@ -9,6 +9,8 @@ import { FO_ENTITY } from '../common/front-office-entities';
 import { VisitorsService } from './visitors.service';
 import { CheckInDto } from './dto/check-in.dto';
 import { CheckOutDto } from './dto/check-out.dto';
+import { FoActor, foBranchOf, foScopeOf } from '../common/fo-actor';
+import { BranchWriteGate } from '../../platform-auth/branch-write-gate';
 
 const TERMINAL_APPOINTMENT_STATUSES = ['cancelled', 'completed', 'no_show'];
 
@@ -20,6 +22,7 @@ export class VisitorLogsService {
     private readonly numbering: NumberingService,
     private readonly notifications: FrontOfficeNotificationService,
     private readonly visitorsService: VisitorsService,
+    private readonly branchGate: BranchWriteGate,
   ) {}
 
   /**
@@ -28,12 +31,12 @@ export class VisitorLogsService {
    * and visitor details are cross-populated from the appointment rather than
    * trusted blindly from the request body.
    */
-  async checkIn(instituteId: string, dto: CheckInDto, actorId?: string) {
+  async checkIn(instituteId: string, dto: CheckInDto, actorId?: string, actor?: FoActor) {
     const institute_id = requireInstituteId(instituteId);
     let appointment: any = null;
     if (dto.appointment_id) {
       appointment = await this.prisma.frontOfficeAppointment.findFirst({
-        where: { appointment_id: dto.appointment_id, institute_id },
+        where: { AND: [{ appointment_id: dto.appointment_id, institute_id }, foScopeOf(actor, 'FrontOfficeAppointment')] },
         include: { host_employee: true, visitor: true },
       });
       if (!appointment) throw new NotFoundException(`Appointment #${dto.appointment_id} not found`);
@@ -48,7 +51,7 @@ export class VisitorLogsService {
     // 1. Identify or create the visitor master record.
     let visitor;
     if (dto.visitor_id) {
-      visitor = await this.prisma.frontOfficeVisitor.findFirst({ where: { visitor_id: dto.visitor_id, institute_id } });
+      visitor = await this.prisma.frontOfficeVisitor.findFirst({ where: { AND: [{ visitor_id: dto.visitor_id, institute_id }, foScopeOf(actor, 'FrontOfficeVisitor')] } });
       if (!visitor) throw new NotFoundException(`Visitor #${dto.visitor_id} not found`);
     } else if (appointment?.visitor) {
       visitor = appointment.visitor;
@@ -67,6 +70,7 @@ export class VisitorLogsService {
           organization: dto.organization,
         },
         actorId,
+        actor,
       );
     }
 
@@ -81,7 +85,7 @@ export class VisitorLogsService {
     const hostEmployeeId = appointment ? appointment.host_employee_id : dto.host_employee_id;
     if (!hostEmployeeId) throw new BadRequestException('host_employee_id is required when not checking in against an appointment');
 
-    const host = await this.prisma.frontOfficeEmployee.findFirst({ where: { employee_id: hostEmployeeId, institute_id } });
+    const host = await this.prisma.frontOfficeEmployee.findFirst({ where: { AND: [{ employee_id: hostEmployeeId, institute_id }, foScopeOf(actor, 'FrontOfficeEmployee')] } });
     if (!host) throw new NotFoundException(`Employee #${hostEmployeeId} not found`);
 
     const departmentId = appointment ? host.department_id : dto.department_id;
@@ -99,6 +103,11 @@ export class VisitorLogsService {
     if (activeVisit) {
       throw new ConflictException(`Visitor #${visitor.visitor_id} already has an active visit (log #${activeVisit.log_id})`);
     }
+
+    // Branch-wise: the visit is in the branch the person works in; with no branch of their own (the whole institute, or the old
+    // login) it follows the person they came to see, then the visitor.
+    const visitBranch: string | null = foBranchOf(actor) ?? host.branch_id ?? visitor.branch_id ?? null;
+    if (visitBranch) await this.branchGate.assertWritable(visitBranch);
 
     const badgeNumber = await this.numbering.generateNextNumber(DocumentType.VISITOR_BADGE, institute_id);
     const badgeInUse = await this.prisma.frontOfficeVisitorLog.findFirst({
@@ -124,6 +133,7 @@ export class VisitorLogsService {
           badge_number: badgeNumber,
           status: 'checked_in',
           created_by: actorId,
+          branch_id: visitBranch,
         },
       });
     } catch (err: any) {
@@ -158,13 +168,14 @@ export class VisitorLogsService {
       message: `${visitor.full_name} has checked in to see you (badge ${badgeNumber}).`,
     });
 
-    return this.findOne(institute_id, log.log_id);
+    return this.findOne(institute_id, log.log_id, actor);
   }
 
-  async checkOut(instituteId: string, logId: number, dto: CheckOutDto, actorId?: string) {
+  async checkOut(instituteId: string, logId: number, dto: CheckOutDto, actorId?: string, actor?: FoActor) {
     const institute_id = requireInstituteId(instituteId);
-    const log = await this.prisma.frontOfficeVisitorLog.findFirst({ where: { log_id: logId, institute_id } });
+    const log = await this.prisma.frontOfficeVisitorLog.findFirst({ where: { AND: [{ log_id: logId, institute_id }, foScopeOf(actor, 'FrontOfficeVisitorLog')] } });
     if (!log) throw new NotFoundException(`Visitor log #${logId} not found`);
+    if (log.branch_id) await this.branchGate.assertWritable(log.branch_id); // a closed branch is read-only
     if (log.status !== 'checked_in') {
       throw new ConflictException(`Visitor log #${logId} is already ${log.status}`);
     }
@@ -200,6 +211,7 @@ export class VisitorLogsService {
     instituteId: string,
     params: { date?: string; host_employee_id?: number; status?: string; appointment_id?: number; visitor_id?: number; page?: number; limit?: number },
     scopeWhere: Record<string, any> = {},
+    actor?: FoActor,
   ) {
     const page = params.page && params.page > 0 ? params.page : 1;
     const limit = params.limit && params.limit > 0 ? Math.min(params.limit, 100) : 25;
@@ -216,7 +228,9 @@ export class VisitorLogsService {
       filters.check_in_time = { gte: start, lt: end };
     }
 
-    const where = Object.keys(scopeWhere).length > 0 ? { AND: [filters, scopeWhere] } : filters;
+    const branchWhere = foScopeOf(actor, 'FrontOfficeVisitorLog');
+    const extra = [scopeWhere, branchWhere].filter((w) => Object.keys(w).length > 0);
+    const where = extra.length > 0 ? { AND: [filters, ...extra] } : filters;
 
     const [data, total] = await this.prisma.$transaction([
       this.prisma.frontOfficeVisitorLog.findMany({
@@ -236,9 +250,9 @@ export class VisitorLogsService {
     return { data, pagination: { page, limit, total, totalPages: Math.ceil(total / limit) } };
   }
 
-  async findActive(instituteId: string) {
+  async findActive(instituteId: string, actor?: FoActor) {
     return this.prisma.frontOfficeVisitorLog.findMany({
-      where: { institute_id: requireInstituteId(instituteId), status: 'checked_in' },
+      where: { AND: [{ institute_id: requireInstituteId(instituteId), status: 'checked_in' }, foScopeOf(actor, 'FrontOfficeVisitorLog')] },
       include: {
         visitor: { select: { visitor_id: true, full_name: true, phone: true, organization: true } },
         host_employee: { select: { employee_id: true, name: true, department_id: true } },
@@ -248,9 +262,9 @@ export class VisitorLogsService {
     });
   }
 
-  async findOne(instituteId: string, id: number) {
+  async findOne(instituteId: string, id: number, actor?: FoActor) {
     const log = await this.prisma.frontOfficeVisitorLog.findFirst({
-      where: { log_id: id, institute_id: requireInstituteId(instituteId) },
+      where: { AND: [{ log_id: id, institute_id: requireInstituteId(instituteId) }, foScopeOf(actor, 'FrontOfficeVisitorLog')] },
       include: {
         // id_proof_number is deliberately excluded here — visitor logs never expose it,
         // even encrypted; the dedicated /visitors/:id endpoint is the only sensitive-view path.

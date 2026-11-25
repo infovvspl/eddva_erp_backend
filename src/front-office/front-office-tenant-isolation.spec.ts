@@ -63,7 +63,7 @@ describe('Front Office tenant isolation', () => {
       expect(prisma.frontOfficeDepartment.create.mock.calls[0][0].data.institute_id).toBe(A);
 
       prisma.frontOfficeDepartment.findFirst.mockResolvedValue({ department_id: 1 });
-      const svc = new EmployeesService(prisma, audit as any);
+      const svc = new EmployeesService(prisma, audit as any, {} as any);
       prisma.frontOfficeEmployee.findFirst.mockResolvedValueOnce(null); // email clash check
       prisma.frontOfficeEmployee.create.mockResolvedValue({});
       await svc.create(A, { name: 'Ravi', department_id: 1, email: 'ravi@x.test' } as any);
@@ -72,11 +72,11 @@ describe('Front Office tenant isolation', () => {
 
     it('cannot read another institute\'s department or employee', async () => {
       await expect(new DepartmentsService(prisma, audit as any).findOne(B, 1)).rejects.toThrow(NotFoundException);
-      await expect(new EmployeesService(prisma, audit as any).findOne(B, 1)).rejects.toThrow(NotFoundException);
+      await expect(new EmployeesService(prisma, audit as any, {} as any).findOne(B, 1)).rejects.toThrow(NotFoundException);
     });
 
     it('will not create an employee in another institute\'s department', async () => {
-      const svc = new EmployeesService(prisma, audit as any);
+      const svc = new EmployeesService(prisma, audit as any, {} as any);
       await expect(svc.create(A, { name: 'Ravi', department_id: 9 } as any)).rejects.toThrow(NotFoundException);
       expect(prisma.frontOfficeDepartment.findFirst).toHaveBeenCalledWith({ where: { department_id: 9, institute_id: A } });
       expect(prisma.frontOfficeEmployee.create).not.toHaveBeenCalled();
@@ -85,7 +85,7 @@ describe('Front Office tenant isolation', () => {
 
   describe('visitors', () => {
     it('checks phone/email duplicates per institute, not globally', async () => {
-      const svc = new VisitorsService(prisma, audit as any);
+      const svc = new VisitorsService(prisma, audit as any, {} as any);
       prisma.frontOfficeVisitor.create.mockResolvedValue({ visitor_id: 1, id_proof_number: null });
       await svc.create(A, { full_name: 'Rahul', phone: '999' } as any, 'u1', false);
       expect(prisma.frontOfficeVisitor.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ institute_id: A }) }));
@@ -93,7 +93,7 @@ describe('Front Office tenant isolation', () => {
     });
 
     it('cannot read or update another institute\'s visitor', async () => {
-      const svc = new VisitorsService(prisma, audit as any);
+      const svc = new VisitorsService(prisma, audit as any, {} as any);
       await expect(svc.findOne(B, 1, false)).rejects.toThrow(NotFoundException);
       await expect(svc.update(B, 1, {} as any, 'u1', false)).rejects.toThrow(NotFoundException);
     });

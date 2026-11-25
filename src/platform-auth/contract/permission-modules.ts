@@ -43,6 +43,47 @@ export const PERMISSION_MODULES: Record<string, { module: string; scopes: string
       "all"
     ]
   },
+  "erp.front_office.visitor.view": {
+    "module": "erp.front_office",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.front_office.visitor.manage": {
+    "module": "erp.front_office",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.front_office.visitor.view_sensitive": {
+    "module": "erp.front_office",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.front_office.employee.view": {
+    "module": "erp.front_office",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.front_office.employee.manage": {
+    "module": "erp.front_office",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.front_office.config.manage": {
+    "module": "erp.front_office",
+    "scopes": [
+      "all"
+    ]
+  },
   "erp.fees.student.view": {
     "module": "erp.fees",
     "scopes": [

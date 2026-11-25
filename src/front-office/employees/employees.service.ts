@@ -7,12 +7,15 @@ import { combineDateAndTime } from '../common/time.util';
 import { CreateEmployeeDto } from './dto/create-employee.dto';
 import { UpdateEmployeeDto } from './dto/update-employee.dto';
 import { CreateAvailabilitySlotDto } from './dto/create-availability-slot.dto';
+import { FoActor, foBranchOf, foScopeOf } from '../common/fo-actor';
+import { BranchWriteGate } from '../../platform-auth/branch-write-gate';
 
 @Injectable()
 export class EmployeesService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: FrontOfficeAuditService,
+    private readonly branchGate: BranchWriteGate,
   ) {}
 
   private async assertDepartmentExists(instituteId: string, departmentId: number) {
@@ -21,8 +24,11 @@ export class EmployeesService {
     return dept;
   }
 
-  async create(instituteId: string, dto: CreateEmployeeDto, actorId?: string) {
+  /** Branch-wise: a person to meet belongs to one branch (NULL = the whole institute, as every one from before). */
+  async create(instituteId: string, dto: CreateEmployeeDto, actorId?: string, actor?: FoActor) {
     const institute_id = requireInstituteId(instituteId);
+    const branch_id = foBranchOf(actor);
+    if (branch_id) await this.branchGate.assertWritable(branch_id);
     await this.assertDepartmentExists(institute_id, dto.department_id);
 
     if (dto.email) {
@@ -38,6 +44,7 @@ export class EmployeesService {
         designation: dto.designation,
         email: dto.email,
         phone: dto.phone,
+        branch_id,
       },
     });
 
@@ -50,11 +57,12 @@ export class EmployeesService {
     return employee;
   }
 
-  async findAll(instituteId: string, params: { search?: string; departmentId?: number; page?: number; limit?: number }) {
+  /** `actor` narrows the list to the caller's branches (a platform token); omitted for a module login (whole institute). */
+  async findAll(instituteId: string, params: { search?: string; departmentId?: number; page?: number; limit?: number }, actor?: FoActor) {
     const page = params.page && params.page > 0 ? params.page : 1;
     const limit = params.limit && params.limit > 0 ? Math.min(params.limit, 100) : 25;
 
-    const where: any = { institute_id: requireInstituteId(instituteId) };
+    const where: any = { AND: [{ institute_id: requireInstituteId(instituteId) }, foScopeOf(actor, 'FrontOfficeEmployee')] };
     if (params.departmentId) where.department_id = params.departmentId;
     if (params.search) {
       where.OR = [
@@ -78,18 +86,19 @@ export class EmployeesService {
     return { data, pagination: { page, limit, total, totalPages: Math.ceil(total / limit) } };
   }
 
-  async findOne(instituteId: string, id: number) {
+  async findOne(instituteId: string, id: number, actor?: FoActor) {
     const employee = await this.prisma.frontOfficeEmployee.findFirst({
-      where: { employee_id: id, institute_id: requireInstituteId(instituteId) },
+      where: { AND: [{ employee_id: id, institute_id: requireInstituteId(instituteId) }, foScopeOf(actor, 'FrontOfficeEmployee')] },
       include: { department: true },
     });
     if (!employee) throw new NotFoundException(`Employee #${id} not found`);
     return employee;
   }
 
-  async update(instituteId: string, id: number, dto: UpdateEmployeeDto, actorId?: string) {
+  async update(instituteId: string, id: number, dto: UpdateEmployeeDto, actorId?: string, actor?: FoActor) {
     const institute_id = requireInstituteId(instituteId);
-    const existing = await this.findOne(institute_id, id);
+    const existing = await this.findOne(institute_id, id, actor);
+    if (existing.branch_id) await this.branchGate.assertWritable(existing.branch_id); // a closed branch is read-only
 
     if (dto.department_id) await this.assertDepartmentExists(institute_id, dto.department_id);
     if (dto.email && dto.email !== existing.email) {

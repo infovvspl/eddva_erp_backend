@@ -175,7 +175,7 @@ suite('staff / HR, branch-wise (real PostgreSQL)', () => {
     await structure(OWNER(K.smanage), a.staff_id);
     await structure(OWNER(K.smanage), b.staff_id);
     const run = await payroll.generate(OWNER(K.prun), { month: 11, year: 2026 } as never);
-    expect(run.payslips_created).toBe(2);
+    expect((run as { payslips_created?: number }).payslips_created).toBe(2);
     const slips = async (actor: HrActor) => (await payroll.findOne(INSTITUTE, run.run_id, viaStaff(actor))).payslips.map((p) => p.staff_id).sort();
     expect(await slips(HEAD_A(K.pview))).toEqual([a.staff_id]);
     expect(await slips(HEAD_B(K.pview))).toEqual([b.staff_id]);
