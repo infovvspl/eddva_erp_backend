@@ -11,6 +11,8 @@ import { ChangeComplaintPriorityDto } from './dto/change-priority.dto';
 import { ChangeComplaintStatusDto } from './dto/change-complaint-status.dto';
 import { CreateComplaintUpdateDto } from './dto/create-complaint-update.dto';
 import { EscalateComplaintDto } from './dto/escalate-complaint.dto';
+import { FoActor, foBranchOf, foScopeOf } from '../common/fo-actor';
+import { BranchWriteGate } from '../../platform-auth/branch-write-gate';
 
 const ALLOWED_TRANSITIONS: Record<string, string[]> = {
   open: ['in_progress', 'resolved', 'closed'],
@@ -27,29 +29,40 @@ export class ComplaintsService {
     private readonly prisma: PrismaService,
     private readonly audit: FrontOfficeAuditService,
     private readonly notifications: FrontOfficeNotificationService,
+    private readonly branchGate: BranchWriteGate,
   ) {}
 
-  private async assertEmployeeExists(instituteId: string, employeeId: number) {
-    const employee = await this.prisma.frontOfficeEmployee.findFirst({ where: { employee_id: employeeId, institute_id: instituteId } });
+  private async assertEmployeeExists(instituteId: string, employeeId: number, actor?: FoActor) {
+    const employee = await this.prisma.frontOfficeEmployee.findFirst({ where: { AND: [{ employee_id: employeeId, institute_id: instituteId }, foScopeOf(actor, 'FrontOfficeEmployee')] } });
     if (!employee) throw new NotFoundException(`Employee #${employeeId} not found`);
     return employee;
   }
 
-  private async assertExists(instituteId: string, id: number) {
-    const complaint = await this.prisma.frontOfficeComplaint.findFirst({ where: { complaint_id: id, institute_id: instituteId } });
+  private async assertExists(instituteId: string, id: number, actor?: FoActor) {
+    const complaint = await this.prisma.frontOfficeComplaint.findFirst({ where: { AND: [{ complaint_id: id, institute_id: instituteId }, foScopeOf(actor, 'FrontOfficeComplaint')] } });
     if (!complaint) throw new NotFoundException(`Complaint #${id} not found`);
     return complaint;
   }
 
-  private async addTimelineEntry(instituteId: string, complaintId: number, notes: string, statusChange: string | undefined, actorId?: string) {
+  /** An existing complaint that is changed: found inside the caller's branches, and its branch must be open. */
+  private async assertWritableExisting(instituteId: string, id: number, actor?: FoActor) {
+    const complaint = await this.assertExists(instituteId, id, actor);
+    if (complaint.branch_id) await this.branchGate.assertWritable(complaint.branch_id); // a closed branch is read-only
+    return complaint;
+  }
+
+  private async addTimelineEntry(instituteId: string, complaintId: number, notes: string, statusChange: string | undefined, actorId?: string, branchId: string | null = null) {
     return this.prisma.frontOfficeComplaintUpdate.create({
-      data: { institute_id: instituteId, complaint_id: complaintId, notes, status_change: statusChange, updated_by: actorId },
+      data: { institute_id: instituteId, complaint_id: complaintId, notes, status_change: statusChange, updated_by: actorId, branch_id: branchId },
     });
   }
 
-  async create(instituteId: string, dto: CreateComplaintDto, actorId?: string) {
+  /** Branch-wise: a complaint belongs to one branch (NULL = the whole institute, as every complaint from before). */
+  async create(instituteId: string, dto: CreateComplaintDto, actorId?: string, actor?: FoActor) {
     const institute_id = requireInstituteId(instituteId);
-    if (dto.assigned_to) await this.assertEmployeeExists(institute_id, dto.assigned_to);
+    const assignee = dto.assigned_to ? await this.assertEmployeeExists(institute_id, dto.assigned_to, actor) : null;
+    const branch_id: string | null = foBranchOf(actor) ?? assignee?.branch_id ?? null;
+    if (branch_id) await this.branchGate.assertWritable(branch_id);
 
     const complaint = await this.prisma.frontOfficeComplaint.create({
       data: {
@@ -62,10 +75,11 @@ export class ComplaintsService {
         priority: (dto.priority as any) ?? 'medium',
         assigned_to: dto.assigned_to,
         created_by: actorId,
+        branch_id,
       },
     });
 
-    await this.addTimelineEntry(institute_id, complaint.complaint_id, 'Complaint registered', undefined, actorId);
+    await this.addTimelineEntry(institute_id, complaint.complaint_id, 'Complaint registered', undefined, actorId, branch_id);
     await this.audit.log({ userId: actorId, entityType: FO_ENTITY.COMPLAINT, entityId: String(complaint.complaint_id), action: 'create' });
 
     if (dto.assigned_to) {
@@ -97,6 +111,7 @@ export class ComplaintsService {
       limit?: number;
     },
     scopeWhere: Record<string, any> = {},
+    actor?: FoActor,
   ) {
     const page = params.page && params.page > 0 ? params.page : 1;
     const limit = params.limit && params.limit > 0 ? Math.min(params.limit, 100) : 25;
@@ -114,7 +129,8 @@ export class ComplaintsService {
       if (params.date_to) filters.created_at.lte = new Date(params.date_to);
     }
 
-    const where = Object.keys(scopeWhere).length > 0 ? { AND: [filters, scopeWhere] } : filters;
+    const extra = [scopeWhere, foScopeOf(actor, 'FrontOfficeComplaint')].filter((w) => Object.keys(w).length > 0);
+    const where = extra.length > 0 ? { AND: [filters, ...extra] } : filters;
 
     const [data, total] = await this.prisma.$transaction([
       this.prisma.frontOfficeComplaint.findMany({
@@ -130,18 +146,18 @@ export class ComplaintsService {
     return { data, pagination: { page, limit, total, totalPages: Math.ceil(total / limit) } };
   }
 
-  async findOne(instituteId: string, id: number) {
+  async findOne(instituteId: string, id: number, actor?: FoActor) {
     const complaint = await this.prisma.frontOfficeComplaint.findFirst({
-      where: { complaint_id: id, institute_id: requireInstituteId(instituteId) },
+      where: { AND: [{ complaint_id: id, institute_id: requireInstituteId(instituteId) }, foScopeOf(actor, 'FrontOfficeComplaint')] },
       include: { assignee: true, updates: { orderBy: { updated_at: 'desc' } } },
     });
     if (!complaint) throw new NotFoundException(`Complaint #${id} not found`);
     return complaint;
   }
 
-  async update(instituteId: string, id: number, dto: UpdateComplaintDto, actorId?: string) {
+  async update(instituteId: string, id: number, dto: UpdateComplaintDto, actorId?: string, actor?: FoActor) {
     const institute_id = requireInstituteId(instituteId);
-    await this.assertExists(institute_id, id);
+    await this.assertWritableExisting(institute_id, id, actor);
     const updated = await this.prisma.frontOfficeComplaint.update({
       where: { complaint_id: id },
       data: { complainant_name: dto.complainant_name, phone: dto.phone, email: dto.email, category: dto.category, description: dto.description },
@@ -150,15 +166,15 @@ export class ComplaintsService {
     return updated;
   }
 
-  async assign(instituteId: string, id: number, dto: AssignComplaintDto, actorId?: string) {
+  async assign(instituteId: string, id: number, dto: AssignComplaintDto, actorId?: string, actor?: FoActor) {
     const institute_id = requireInstituteId(instituteId);
-    const existing = await this.assertExists(institute_id, id);
-    await this.assertEmployeeExists(institute_id, dto.assigned_to);
+    const existing = await this.assertWritableExisting(institute_id, id, actor);
+    await this.assertEmployeeExists(institute_id, dto.assigned_to, actor);
 
     const updated = await this.prisma.frontOfficeComplaint.update({ where: { complaint_id: id }, data: { assigned_to: dto.assigned_to } });
     const action = existing.assigned_to ? 'reassign' : 'assign';
 
-    await this.addTimelineEntry(institute_id, id, dto.reason || `Complaint ${action}ed to employee #${dto.assigned_to}`, action, actorId);
+    await this.addTimelineEntry(institute_id, id, dto.reason || `Complaint ${action}ed to employee #${dto.assigned_to}`, action, actorId, existing.branch_id);
     await this.audit.log({
       userId: actorId,
       entityType: FO_ENTITY.COMPLAINT,
@@ -180,12 +196,12 @@ export class ComplaintsService {
     return updated;
   }
 
-  async changePriority(instituteId: string, id: number, dto: ChangeComplaintPriorityDto, actorId?: string) {
+  async changePriority(instituteId: string, id: number, dto: ChangeComplaintPriorityDto, actorId?: string, actor?: FoActor) {
     const institute_id = requireInstituteId(instituteId);
-    const existing = await this.assertExists(institute_id, id);
+    const existing = await this.assertWritableExisting(institute_id, id, actor);
     const updated = await this.prisma.frontOfficeComplaint.update({ where: { complaint_id: id }, data: { priority: dto.priority as any } });
 
-    await this.addTimelineEntry(institute_id, id, dto.reason || `Priority changed from ${existing.priority} to ${dto.priority}`, 'priority_change', actorId);
+    await this.addTimelineEntry(institute_id, id, dto.reason || `Priority changed from ${existing.priority} to ${dto.priority}`, 'priority_change', actorId, existing.branch_id);
     await this.audit.log({
       userId: actorId,
       entityType: FO_ENTITY.COMPLAINT,
@@ -210,9 +226,9 @@ export class ComplaintsService {
     return updated;
   }
 
-  async changeStatus(instituteId: string, id: number, dto: ChangeComplaintStatusDto, actorId?: string) {
+  async changeStatus(instituteId: string, id: number, dto: ChangeComplaintStatusDto, actorId?: string, actor?: FoActor) {
     const institute_id = requireInstituteId(instituteId);
-    const existing = await this.assertExists(institute_id, id);
+    const existing = await this.assertWritableExisting(institute_id, id, actor);
     const allowed = ALLOWED_TRANSITIONS[existing.status] || [];
     if (!allowed.includes(dto.status)) {
       throw new ConflictException(`Cannot transition complaint from "${existing.status}" to "${dto.status}"`);
@@ -224,7 +240,7 @@ export class ComplaintsService {
     });
 
     const action = existing.status === dto.status ? 'status_change' : dto.status === 'open' && existing.status !== 'open' ? 'reopen' : 'status_change';
-    await this.addTimelineEntry(institute_id, id, dto.reason || `Status changed from ${existing.status} to ${dto.status}`, action, actorId);
+    await this.addTimelineEntry(institute_id, id, dto.reason || `Status changed from ${existing.status} to ${dto.status}`, action, actorId, existing.branch_id);
     await this.audit.log({ userId: actorId, entityType: FO_ENTITY.COMPLAINT, entityId: String(id), action, oldStatus: existing.status, newStatus: dto.status, reason: dto.reason });
 
     if (existing.assigned_to) {
@@ -241,18 +257,18 @@ export class ComplaintsService {
     return updated;
   }
 
-  resolve(instituteId: string, id: number, actorId?: string) {
-    return this.changeStatus(instituteId, id, { status: 'resolved' as any }, actorId);
+  resolve(instituteId: string, id: number, actorId?: string, actor?: FoActor) {
+    return this.changeStatus(instituteId, id, { status: 'resolved' as any }, actorId, actor);
   }
 
-  close(instituteId: string, id: number, actorId?: string) {
-    return this.changeStatus(instituteId, id, { status: 'closed' as any }, actorId);
+  close(instituteId: string, id: number, actorId?: string, actor?: FoActor) {
+    return this.changeStatus(instituteId, id, { status: 'closed' as any }, actorId, actor);
   }
 
-  async escalate(instituteId: string, id: number, dto: EscalateComplaintDto, actorId?: string) {
+  async escalate(instituteId: string, id: number, dto: EscalateComplaintDto, actorId?: string, actor?: FoActor) {
     const institute_id = requireInstituteId(instituteId);
-    const existing = await this.assertExists(institute_id, id);
-    await this.assertEmployeeExists(institute_id, dto.to_employee_id);
+    const existing = await this.assertWritableExisting(institute_id, id, actor);
+    await this.assertEmployeeExists(institute_id, dto.to_employee_id, actor);
 
     const nextPriority = PRIORITY_RANK[existing.priority] < PRIORITY_RANK.high ? 'high' : existing.priority;
 
@@ -261,7 +277,7 @@ export class ComplaintsService {
       data: { assigned_to: dto.to_employee_id, priority: nextPriority as any },
     });
 
-    await this.addTimelineEntry(institute_id, id, dto.reason || `Escalated to employee #${dto.to_employee_id}`, 'escalated', actorId);
+    await this.addTimelineEntry(institute_id, id, dto.reason || `Escalated to employee #${dto.to_employee_id}`, 'escalated', actorId, existing.branch_id);
     await this.audit.log({
       userId: actorId,
       entityType: FO_ENTITY.COMPLAINT,
@@ -284,17 +300,17 @@ export class ComplaintsService {
     return updated;
   }
 
-  async addUpdate(instituteId: string, id: number, dto: CreateComplaintUpdateDto, actorId?: string) {
+  async addUpdate(instituteId: string, id: number, dto: CreateComplaintUpdateDto, actorId?: string, actor?: FoActor) {
     const institute_id = requireInstituteId(instituteId);
-    await this.assertExists(institute_id, id);
-    const update = await this.addTimelineEntry(institute_id, id, dto.notes, undefined, actorId);
+    const complaint = await this.assertWritableExisting(institute_id, id, actor);
+    const update = await this.addTimelineEntry(institute_id, id, dto.notes, undefined, actorId, complaint.branch_id);
     await this.audit.log({ userId: actorId, entityType: FO_ENTITY.COMPLAINT_UPDATE, entityId: String(update.update_id), action: 'create', metadata: { complaint_id: id } });
     return update;
   }
 
-  async listUpdates(instituteId: string, id: number) {
+  async listUpdates(instituteId: string, id: number, actor?: FoActor) {
     const institute_id = requireInstituteId(instituteId);
-    await this.assertExists(institute_id, id);
+    await this.assertExists(institute_id, id, actor);
     return this.prisma.frontOfficeComplaintUpdate.findMany({ where: { complaint_id: id, institute_id }, orderBy: { updated_at: 'desc' } });
   }
 }

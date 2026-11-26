@@ -9,7 +9,7 @@ import {
   Prisma,
 } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
-import { HostelPlatformUser } from '../auth/hostel-auth.service';
+import { HoActor, HoWho, blockScope, bedScope, complaintScope, hoBranchOf, instituteOf, residentScope, roomScope, viaResident } from '../common/ho-actor';
 import { HostelAuditService } from '../common/hostel-audit.service';
 import { HostelLookupService } from '../common/hostel-lookup.service';
 import { HOSTEL_ENTITY } from '../common/hostel-entities';
@@ -79,15 +79,15 @@ export class MessAttendanceService {
     return gte || lte ? { gte, lte } : undefined;
   }
 
-  async mark(actor: HostelPlatformUser, dto: MarkMealAttendanceDto) {
+  async mark(actor: HoActor, dto: MarkMealAttendanceDto) {
     const date = dto.meal_date
       ? parseDateOnly(dto.meal_date, 'meal_date')
       : localToday();
     this.assertStatusAllowedOn(date, dto.status);
-    const resident = await this.lookup.resident(
-      actor.institute_id,
+    const resident = await this.lookup.resident(actor,
       dto.resident_id,
     );
+    await this.lookup.assertWritable(resident);
     if (resident.status !== 'active') {
       throw new BusinessException(
         'RESIDENT_NOT_ACTIVE',
@@ -125,7 +125,7 @@ export class MessAttendanceService {
   }
 
   /** All-or-nothing, like roll call: nothing is saved if any resident is unknown, inactive or already recorded. */
-  async bulk(actor: HostelPlatformUser, dto: BulkMealAttendanceDto) {
+  async bulk(actor: HoActor, dto: BulkMealAttendanceDto) {
     const date = dto.meal_date
       ? parseDateOnly(dto.meal_date, 'meal_date')
       : localToday();
@@ -144,8 +144,8 @@ export class MessAttendanceService {
     }
     const [residents, existing] = await Promise.all([
       this.prisma.hostelResident.findMany({
-        where: { institute_id: actor.institute_id, resident_id: { in: ids } },
-        select: { resident_id: true, status: true },
+        where: { AND: [{ institute_id: actor.institute_id, resident_id: { in: ids } }, residentScope(actor)] },
+        select: { resident_id: true, status: true, branch_id: true },
       }),
       this.prisma.hostelMessAttendance.findMany({
         where: {
@@ -158,6 +158,7 @@ export class MessAttendanceService {
       }),
     ]);
     const status = new Map(residents.map((r) => [r.resident_id, r.status]));
+    for (const branch of new Set(residents.map((r) => r.branch_id).filter((b): b is string => !!b))) await this.lookup.assertWritable({ branch_id: branch });
     const missing = ids.filter((id) => !status.has(id));
     if (missing.length > 0) {
       throw new BusinessException(
@@ -217,15 +218,16 @@ export class MessAttendanceService {
   }
 
   async update(
-    actor: HostelPlatformUser,
+    actor: HoActor,
     id: number,
     dto: UpdateMealAttendanceDto,
   ) {
     const before = await this.prisma.hostelMessAttendance.findFirst({
-      where: { mess_attendance_id: id, institute_id: actor.institute_id },
+      where: { AND: [{ mess_attendance_id: id, institute_id: actor.institute_id }, viaResident(actor)] },
     });
     if (!before)
       throw new NotFoundException(`Meal attendance #${id} not found`);
+    await this.lookup.assertWritable(before);
     this.assertStatusAllowedOn(before.meal_date, dto.status);
     const updated = await this.prisma.hostelMessAttendance.update({
       where: { mess_attendance_id: id },
@@ -243,12 +245,14 @@ export class MessAttendanceService {
   }
 
   private where(
-    instituteId: string,
+    who: HoWho,
     query: QueryMealAttendanceDto,
   ): Prisma.HostelMessAttendanceWhereInput {
+    const instituteId = instituteOf(who);
     const range = this.range(query);
     return {
       institute_id: instituteId,
+      AND: [viaResident(who)],
       meal_type: query.meal_type,
       status: query.status,
       resident_id: query.resident_id,
@@ -272,9 +276,10 @@ export class MessAttendanceService {
     };
   }
 
-  async findAll(instituteId: string, query: QueryMealAttendanceDto) {
+  async findAll(who: HoWho, query: QueryMealAttendanceDto) {
+    const instituteId = instituteOf(who);
     const { skip, take, page, limit } = parsePagination(query);
-    const where = this.where(instituteId, query);
+    const where = this.where(who, query);
     const [data, total] = await this.prisma.$transaction([
       this.prisma.hostelMessAttendance.findMany({
         where,
@@ -293,20 +298,22 @@ export class MessAttendanceService {
   }
 
   async residentHistory(
-    instituteId: string,
+    who: HoWho,
     residentId: number,
     query: QueryMealAttendanceDto,
   ) {
-    await this.lookup.resident(instituteId, residentId);
-    return this.findAll(instituteId, { ...query, resident_id: residentId });
+    const instituteId = instituteOf(who);
+    await this.lookup.resident(who, residentId);
+    return this.findAll(who, { ...query, resident_id: residentId });
   }
 
   /**
    * Meal counts per meal type and status. `expected_meals` follows the opt-out
    * model: every active resident is expected unless they opted out.
    */
-  async summary(instituteId: string, query: QueryMealAttendanceDto) {
-    const where = this.where(instituteId, { ...query, status: undefined });
+  async summary(who: HoWho, query: QueryMealAttendanceDto) {
+    const instituteId = instituteOf(who);
+    const where = this.where(who, { ...query, status: undefined });
     const groups = await this.prisma.hostelMessAttendance.groupBy({
       by: ['meal_type', 'status'],
       where,
@@ -319,7 +326,7 @@ export class MessAttendanceService {
     const singleDay = !!query.date || (!!query.from && query.from === query.to);
     const active = singleDay
       ? await this.prisma.hostelResident.count({
-          where: { institute_id: instituteId, status: 'active' },
+          where: { AND: [{ institute_id: instituteId, status: 'active' }, residentScope(who)] },
         })
       : undefined;
 

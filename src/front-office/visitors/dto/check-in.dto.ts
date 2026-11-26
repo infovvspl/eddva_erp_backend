@@ -1,4 +1,4 @@
-import { IsEmail, IsEnum, IsInt, IsOptional, IsString, Min, ValidateIf } from 'class-validator';
+import { IsEmail, IsEnum, IsInt, IsOptional, IsString, Min, ValidateIf, MaxLength } from 'class-validator';
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import { FrontOfficeVisitorType } from '@prisma/client';
@@ -85,4 +85,12 @@ export class CheckInDto {
   @ValidateIf((o) => !o.appointment_id)
   @IsString()
   purpose?: string;
+
+  @ApiPropertyOptional({
+    description: 'Platform branch id. With a platform token: the branch this record belongs to (needed when your role covers more than one branch). Ignored for the module login: the record then belongs to the whole institute.',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  branch_id?: string;
 }

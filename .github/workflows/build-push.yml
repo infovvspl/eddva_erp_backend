@@ -1,0 +1,90 @@
+name: Build and push image to ECR
+
+# On every push to dev or main: build the ERP image and push it to Amazon ECR, tagged with the full commit sha. Deploys nothing:
+# the container deploy workflows (deploy-*.yml) are separate, manual and disabled until WP7b. The PM2 deploy workflows are unaffected.
+#
+# No long-lived AWS keys: the job assumes the role in the repository variable AWS_ROLE_ECR_PUSH through GitHub's OIDC token.
+# SKIPPED, not failed, until the AWS side exists and the repository variable ECR_PUSH_ENABLED is set to "true"
+# (see eddva-deploy docs/ci-aws-setup.md). Tags are immutable in ECR: a re-run for a sha that is already pushed does nothing.
+
+on:
+  push:
+    branches: [dev, main]
+  workflow_dispatch:
+
+concurrency:
+  group: build-push-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  image:
+    name: Build and push (ERP)
+    if: ${{ vars.ECR_PUSH_ENABLED == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      IMAGE: ${{ vars.ECR_REGISTRY }}/${{ vars.ECR_REPOSITORY }}
+
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+
+      - name: Assume the AWS push role (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ECR_PUSH }}
+          aws-region: ${{ vars.ECR_REGION }}
+
+      - name: Log in to ECR
+        uses: aws-actions/amazon-ecr-login@v2
+
+      # ECR tags are immutable, so each tag is checked on its own: a run that stopped half-way is completed by re-running, never wedged.
+      - name: Which images are already in ECR?
+        id: exists
+        run: |
+          for pair in "runtime:${{ github.sha }}" "migrate:${{ github.sha }}-migrate"; do
+            name="${pair%%:*}"; tag="${pair#*:}"
+            if aws ecr describe-images --repository-name "${{ vars.ECR_REPOSITORY }}" --image-ids imageTag="$tag" >/dev/null 2>&1; then
+              echo "$name=true" >> "$GITHUB_OUTPUT"; echo "::notice::$tag is already in ECR; not rebuilt."
+            else
+              echo "$name=false" >> "$GITHUB_OUTPUT"
+            fi
+          done
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build and push the runtime image
+        if: ${{ steps.exists.outputs.runtime != 'true' }}
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: runtime
+          push: true
+          tags: ${{ env.IMAGE }}:${{ github.sha }}
+          cache-from: type=gha,scope=erp
+          cache-to: type=gha,mode=max,scope=erp
+
+      # The migrate image has the Prisma CLI; the deploy runs it as a separate step before the new container starts.
+      - name: Build and push the migrate image
+        if: ${{ steps.exists.outputs.migrate != 'true' }}
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: migrate
+          push: true
+          tags: ${{ env.IMAGE }}:${{ github.sha }}-migrate
+          cache-from: type=gha,scope=erp
+          cache-to: type=gha,mode=max,scope=erp
+
+      - name: Summary
+        run: |
+          {
+            echo "### Images in ECR for this commit"
+            echo "- \`${{ env.IMAGE }}:${{ github.sha }}\`"
+            echo "- \`${{ env.IMAGE }}:${{ github.sha }}-migrate\`"
+          } >> "$GITHUB_STEP_SUMMARY"

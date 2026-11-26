@@ -22,6 +22,9 @@ import { StudentFeesModule } from './student-fees/student-fees.module';
 import { DashboardModule } from './dashboard/dashboard.module';
 import { ErpModulesModule } from './erp-modules/erp-modules.module';
 import { CoreUsersModule } from './core-users/core-users.module';
+import { TenancyModule } from './tenancy/tenancy.module';
+import { PlatformAuthModule } from './platform-auth/platform-auth.module';
+import { ModuleLicenceModule } from './module-licence/module-licence.module';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
 
@@ -50,6 +53,9 @@ import { AppService } from './app.service';
     DashboardModule,
     ErpModulesModule,
     CoreUsersModule,
+    TenancyModule,
+    PlatformAuthModule,
+    ModuleLicenceModule,
   ],
   controllers: [AppController],
   providers: [AppService],

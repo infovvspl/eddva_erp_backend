@@ -3,10 +3,15 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { requireInstituteId } from '../../common/utils/require-institute.util';
 import { parsePagination, buildMeta } from '../common/pagination.util';
 import { CreateFeeStudentDto, UpdateFeeStudentDto, QueryFeeStudentDto } from './dto/student.dto';
+import { FeeActor, scopeOf } from '../common/fee-actor';
+import { BranchWriteGate } from '../../platform-auth/branch-write-gate';
 
 @Injectable()
 export class FeeStudentsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly branchGate: BranchWriteGate,
+  ) {}
 
   private async assertClassExists(instituteId: string, classId: number) {
     const cls = await this.prisma.feeClass.findFirst({ where: { class_id: classId, institute_id: instituteId } });
@@ -14,9 +19,12 @@ export class FeeStudentsService {
     return cls;
   }
 
-  async create(instituteId: string, dto: CreateFeeStudentDto) {
-    const institute_id = requireInstituteId(instituteId);
+  /** Branch-wise: a student belongs to one branch (NULL = the whole institute, as every student from before). */
+  async create(actor: FeeActor, dto: CreateFeeStudentDto) {
+    const institute_id = requireInstituteId(actor.institute_id);
     await this.assertClassExists(institute_id, dto.class_id);
+    const branch_id = actor.createBranch ? actor.createBranch() : null;
+    if (branch_id) await this.branchGate.assertWritable(branch_id);
 
     return this.prisma.feeStudent.create({
       data: {
@@ -26,15 +34,16 @@ export class FeeStudentsService {
         roll_no: dto.roll_no,
         guardian_name: dto.guardian_name,
         guardian_contact: dto.guardian_contact,
+        branch_id,
       },
     });
   }
 
-  async findAll(instituteId: string, query: QueryFeeStudentDto) {
+  async findAll(actor: FeeActor, query: QueryFeeStudentDto) {
     const { skip, take, page, limit } = parsePagination(query);
-    const institute_id = requireInstituteId(instituteId);
+    const institute_id = requireInstituteId(actor.institute_id);
     const where = {
-      institute_id,
+      AND: [{ institute_id }, scopeOf(actor, 'FeeStudent')],
       class_id: query.class_id,
       ...(query.search
         ? {
@@ -60,18 +69,19 @@ export class FeeStudentsService {
     return { data, pagination: buildMeta(total, page, limit) };
   }
 
-  async findOne(instituteId: string, id: number) {
+  async findOne(actor: FeeActor, id: number) {
     const row = await this.prisma.feeStudent.findFirst({
-      where: { student_id: id, institute_id: requireInstituteId(instituteId) },
+      where: { AND: [{ student_id: id, institute_id: requireInstituteId(actor.institute_id) }, scopeOf(actor, 'FeeStudent')] },
       include: { class: true },
     });
     if (!row) throw new NotFoundException(`Student #${id} not found`);
     return row;
   }
 
-  async update(instituteId: string, id: number, dto: UpdateFeeStudentDto) {
-    const institute_id = requireInstituteId(instituteId);
-    await this.findOne(institute_id, id);
+  async update(actor: FeeActor, id: number, dto: UpdateFeeStudentDto) {
+    const institute_id = requireInstituteId(actor.institute_id);
+    const existing = await this.findOne(actor, id);
+    if (existing.branch_id) await this.branchGate.assertWritable(existing.branch_id); // a closed branch is read-only
     if (dto.class_id) await this.assertClassExists(institute_id, dto.class_id);
 
     return this.prisma.feeStudent.update({

@@ -22,6 +22,9 @@ import { HostelInstituteAdminViewOnlyGuard } from '../auth/hostel-institute-admi
 import { HostelPermissionsGuard } from '../auth/hostel-permissions.guard';
 import { RequirePermission } from '../auth/require-permissions.decorator';
 import { HostelUser } from '../auth/hostel-user.decorator';
+import type { HoActor } from '../common/ho-actor';
+import { PlatformOrLegacyGuard } from '../../platform-auth/platform-or-legacy.guard';
+import { RequirePlatformPermission } from '../../platform-auth/require-platform-permission';
 import type { HostelPlatformUser } from '../auth/hostel-auth.service';
 import { BadRequestException } from '@nestjs/common';
 import { MessMenuService } from './mess-menu.service';
@@ -40,9 +43,11 @@ import {
 @ApiTags('Hostel / Mess Menu')
 @ApiBearerAuth()
 @UseGuards(
-  HostelJwtGuard,
-  HostelInstituteAdminViewOnlyGuard,
-  HostelPermissionsGuard,
+  PlatformOrLegacyGuard(
+    HostelJwtGuard,
+    HostelInstituteAdminViewOnlyGuard,
+    HostelPermissionsGuard,
+  ),
 )
 @Controller('api/hostel/mess/menu')
 export class MessMenuController {
@@ -53,8 +58,9 @@ export class MessMenuController {
   @ApiOperation({
     summary: 'Create a menu for a day of week + meal, effective from a date',
   })
+  @RequirePlatformPermission('erp.hostel.config.manage', { scope: 'all' })
   create(
-    @HostelUser() user: HostelPlatformUser,
+    @HostelUser() user: HoActor,
     @Body() dto: CreateMessMenuDto,
   ) {
     return this.svc.create(user, dto);
@@ -63,8 +69,9 @@ export class MessMenuController {
   @Get()
   @RequirePermission({ resource: 'mess_menu', action: 'read' })
   @ApiOperation({ summary: 'List menu records (day, meal, active)' })
+  @RequirePlatformPermission('erp.hostel.config.view', { scope: 'branch', anyBranch: true })
   findAll(
-    @HostelUser() user: HostelPlatformUser,
+    @HostelUser() user: HoActor,
     @Query() query: QueryMessMenuDto,
   ) {
     return this.svc.findAll(user.institute_id, query);
@@ -75,8 +82,9 @@ export class MessMenuController {
   @ApiOperation({
     summary: 'The full week (Mon–Sun × 4 meals) in force on a date',
   })
+  @RequirePlatformPermission('erp.hostel.config.view', { scope: 'branch', anyBranch: true })
   weekly(
-    @HostelUser() user: HostelPlatformUser,
+    @HostelUser() user: HoActor,
     @Query() query: MessMenuDateQueryDto,
   ) {
     return this.svc.weekly(user.institute_id, query.date);
@@ -88,8 +96,9 @@ export class MessMenuController {
     summary: 'The four meals for one day of the week, as in force on a date',
   })
   @ApiParam({ name: 'day', enum: Object.values(HostelDayOfWeek) })
+  @RequirePlatformPermission('erp.hostel.config.view', { scope: 'branch', anyBranch: true })
   byDay(
-    @HostelUser() user: HostelPlatformUser,
+    @HostelUser() user: HoActor,
     @Param('day') day: string,
     @Query() query: MessMenuDateQueryDto,
   ) {
@@ -109,8 +118,9 @@ export class MessMenuController {
   @RequirePermission({ resource: 'mess_menu', action: 'read' })
   @ApiOperation({ summary: 'Get a menu record' })
   @ApiParam({ name: 'id', example: 1 })
+  @RequirePlatformPermission('erp.hostel.config.view', { scope: 'branch', anyBranch: true })
   findOne(
-    @HostelUser() user: HostelPlatformUser,
+    @HostelUser() user: HoActor,
     @Param('id', ParseIntPipe) id: number,
   ) {
     return this.svc.findOne(user.institute_id, id);
@@ -120,8 +130,9 @@ export class MessMenuController {
   @RequirePermission({ resource: 'mess_menu', action: 'update' })
   @ApiOperation({ summary: 'Update items / effective date / active flag' })
   @ApiParam({ name: 'id', example: 1 })
+  @RequirePlatformPermission('erp.hostel.config.manage', { scope: 'all' })
   update(
-    @HostelUser() user: HostelPlatformUser,
+    @HostelUser() user: HoActor,
     @Param('id', ParseIntPipe) id: number,
     @Body() dto: UpdateMessMenuDto,
   ) {
@@ -132,8 +143,9 @@ export class MessMenuController {
   @RequirePermission({ resource: 'mess_menu', action: 'delete' })
   @ApiOperation({ summary: 'Deactivate a menu (kept for history)' })
   @ApiParam({ name: 'id', example: 1 })
+  @RequirePlatformPermission('erp.hostel.config.manage', { scope: 'all' })
   deactivate(
-    @HostelUser() user: HostelPlatformUser,
+    @HostelUser() user: HoActor,
     @Param('id', ParseIntPipe) id: number,
   ) {
     return this.svc.deactivate(user, id);
@@ -143,9 +155,11 @@ export class MessMenuController {
 @ApiTags('Hostel / Mess Attendance')
 @ApiBearerAuth()
 @UseGuards(
-  HostelJwtGuard,
-  HostelInstituteAdminViewOnlyGuard,
-  HostelPermissionsGuard,
+  PlatformOrLegacyGuard(
+    HostelJwtGuard,
+    HostelInstituteAdminViewOnlyGuard,
+    HostelPermissionsGuard,
+  ),
 )
 @Controller('api/hostel/mess/attendance')
 export class MessAttendanceController {
@@ -157,8 +171,9 @@ export class MessAttendanceController {
     summary:
       'Record opted_in / opted_out / consumed / missed for one resident, date and meal (duplicates → 409)',
   })
+  @RequirePlatformPermission('erp.hostel.mess.mark', { scope: 'branch', anyBranch: true })
   mark(
-    @HostelUser() user: HostelPlatformUser,
+    @HostelUser() user: HoActor,
     @Body() dto: MarkMealAttendanceDto,
   ) {
     return this.svc.mark(user, dto);
@@ -167,8 +182,9 @@ export class MessAttendanceController {
   @Post('bulk')
   @RequirePermission({ resource: 'mess_attendance', action: 'mark' })
   @ApiOperation({ summary: 'Record a whole meal at once — all-or-nothing' })
+  @RequirePlatformPermission('erp.hostel.mess.mark', { scope: 'branch', anyBranch: true })
   bulk(
-    @HostelUser() user: HostelPlatformUser,
+    @HostelUser() user: HoActor,
     @Body() dto: BulkMealAttendanceDto,
   ) {
     return this.svc.bulk(user, dto);
@@ -180,11 +196,12 @@ export class MessAttendanceController {
     summary:
       'Daily meal attendance — filter by date/range, meal, status, resident, block',
   })
+  @RequirePlatformPermission('erp.hostel.mess.view', { scope: 'branch', anyBranch: true })
   findAll(
-    @HostelUser() user: HostelPlatformUser,
+    @HostelUser() user: HoActor,
     @Query() query: QueryMealAttendanceDto,
   ) {
-    return this.svc.findAll(user.institute_id, query);
+    return this.svc.findAll(user, query);
   }
 
   @Get('summary')
@@ -193,31 +210,34 @@ export class MessAttendanceController {
     summary:
       'Meal consumption summary per meal: opted in/out, consumed, missed, expected meals, consumption rate',
   })
+  @RequirePlatformPermission('erp.hostel.mess.view', { scope: 'branch', anyBranch: true })
   summary(
-    @HostelUser() user: HostelPlatformUser,
+    @HostelUser() user: HoActor,
     @Query() query: QueryMealAttendanceDto,
   ) {
-    return this.svc.summary(user.institute_id, query);
+    return this.svc.summary(user, query);
   }
 
   @Get('resident/:residentId')
   @RequirePermission({ resource: 'mess_attendance', action: 'read' })
   @ApiOperation({ summary: 'Meal history of one resident' })
   @ApiParam({ name: 'residentId', example: 1 })
+  @RequirePlatformPermission('erp.hostel.mess.view', { scope: 'branch', anyBranch: true })
   residentHistory(
-    @HostelUser() user: HostelPlatformUser,
+    @HostelUser() user: HoActor,
     @Param('residentId', ParseIntPipe) residentId: number,
     @Query() query: QueryMealAttendanceDto,
   ) {
-    return this.svc.residentHistory(user.institute_id, residentId, query);
+    return this.svc.residentHistory(user, residentId, query);
   }
 
   @Patch(':id')
   @RequirePermission({ resource: 'mess_attendance', action: 'update' })
   @ApiOperation({ summary: 'Change a meal record status (audited)' })
   @ApiParam({ name: 'id', example: 1 })
+  @RequirePlatformPermission('erp.hostel.mess.mark', { scope: 'branch', anyBranch: true })
   update(
-    @HostelUser() user: HostelPlatformUser,
+    @HostelUser() user: HoActor,
     @Param('id', ParseIntPipe) id: number,
     @Body() dto: UpdateMealAttendanceDto,
   ) {

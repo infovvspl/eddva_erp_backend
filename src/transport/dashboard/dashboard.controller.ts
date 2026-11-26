@@ -11,6 +11,9 @@ import { TransportInstituteAdminViewOnlyGuard } from '../auth/transport-institut
 import { TransportPermissionsGuard } from '../auth/transport-permissions.guard';
 import { RequirePermission } from '../auth/require-permissions.decorator';
 import { TransportUser } from '../auth/transport-user.decorator';
+import type { TrActor } from '../common/tr-actor';
+import { PlatformOrLegacyGuard } from '../../platform-auth/platform-or-legacy.guard';
+import { RequirePlatformPermission } from '../../platform-auth/require-platform-permission';
 import type { TransportPlatformUser } from '../auth/transport-auth.service';
 
 import { DashboardService } from './dashboard.service';
@@ -18,9 +21,11 @@ import { DashboardService } from './dashboard.service';
 @ApiTags('Transport / Dashboard')
 @ApiBearerAuth()
 @UseGuards(
-  TransportJwtGuard,
-  TransportInstituteAdminViewOnlyGuard,
-  TransportPermissionsGuard,
+  PlatformOrLegacyGuard(
+    TransportJwtGuard,
+    TransportInstituteAdminViewOnlyGuard,
+    TransportPermissionsGuard,
+  ),
 )
 @Controller('api/transport/dashboard')
 export class DashboardController {
@@ -47,15 +52,15 @@ export class DashboardController {
     required: false,
     example: '2026-08-31',
   })
+  @RequirePlatformPermission('erp.transport.dashboard.view', { scope: 'branch', anyBranch: true })
   getSummary(
-    @TransportUser() user: TransportPlatformUser,
+    @TransportUser() user: TrActor,
     @Query('from') from?: string,
     @Query('to') to?: string,
   ) {
     return this.dashboardService.getSummary(
       user.institute_id,
       from,
-      to,
-    );
+      to, user);
   }
 }

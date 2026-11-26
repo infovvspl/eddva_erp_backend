@@ -1,7 +1,13 @@
-import { IsDateString, IsNotEmpty, IsOptional, IsString } from 'class-validator';
+import { IsDateString, IsNotEmpty, IsOptional, IsString, MaxLength } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
 export class CreateDriverDto {
+  @ApiPropertyOptional({ description: 'Which branch this is for. Needed only when your role covers more than one branch; otherwise it is your branch.' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  branch_id?: string;
+
   @ApiProperty({ example: 'Ramesh Kumar' })
   @IsString()
   @IsNotEmpty()

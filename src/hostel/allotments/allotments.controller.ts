@@ -19,6 +19,9 @@ import { HostelInstituteAdminViewOnlyGuard } from '../auth/hostel-institute-admi
 import { HostelPermissionsGuard } from '../auth/hostel-permissions.guard';
 import { RequirePermission } from '../auth/require-permissions.decorator';
 import { HostelUser } from '../auth/hostel-user.decorator';
+import type { HoActor } from '../common/ho-actor';
+import { PlatformOrLegacyGuard } from '../../platform-auth/platform-or-legacy.guard';
+import { RequirePlatformPermission } from '../../platform-auth/require-platform-permission';
 import type { HostelPlatformUser } from '../auth/hostel-auth.service';
 import { AllotmentsService } from './allotments.service';
 import { TransferRequestsService } from './transfer-requests.service';
@@ -32,9 +35,11 @@ import {
 @ApiTags('Hostel / Allotments')
 @ApiBearerAuth()
 @UseGuards(
-  HostelJwtGuard,
-  HostelInstituteAdminViewOnlyGuard,
-  HostelPermissionsGuard,
+  PlatformOrLegacyGuard(
+    HostelJwtGuard,
+    HostelInstituteAdminViewOnlyGuard,
+    HostelPermissionsGuard,
+  ),
 )
 @Controller('api/hostel/allotments')
 export class AllotmentsController {
@@ -46,31 +51,35 @@ export class AllotmentsController {
     summary:
       'List allotments — filter by resident, room, block, academic year, status and allotment date range',
   })
+  @RequirePlatformPermission('erp.hostel.allotment.view', { scope: 'branch', anyBranch: true })
   findAll(
-    @HostelUser() user: HostelPlatformUser,
+    @HostelUser() user: HoActor,
     @Query() query: QueryAllotmentDto,
   ) {
-    return this.svc.findAll(user.institute_id, query);
+    return this.svc.findAll(user, query);
   }
 
   @Get(':id')
   @RequirePermission({ resource: 'allotments', action: 'read' })
   @ApiOperation({ summary: 'Get an allotment' })
   @ApiParam({ name: 'id', example: 1 })
+  @RequirePlatformPermission('erp.hostel.allotment.view', { scope: 'branch', anyBranch: true })
   findOne(
-    @HostelUser() user: HostelPlatformUser,
+    @HostelUser() user: HoActor,
     @Param('id', ParseIntPipe) id: number,
   ) {
-    return this.svc.findOne(user.institute_id, id);
+    return this.svc.findOne(user, id);
   }
 }
 
 @ApiTags('Hostel / Transfer Requests')
 @ApiBearerAuth()
 @UseGuards(
-  HostelJwtGuard,
-  HostelInstituteAdminViewOnlyGuard,
-  HostelPermissionsGuard,
+  PlatformOrLegacyGuard(
+    HostelJwtGuard,
+    HostelInstituteAdminViewOnlyGuard,
+    HostelPermissionsGuard,
+  ),
 )
 @Controller('api/hostel/transfer-requests')
 export class TransferRequestsController {
@@ -81,22 +90,24 @@ export class TransferRequestsController {
   @ApiOperation({
     summary: 'List transfer requests (status, resident, rooms, date range)',
   })
+  @RequirePlatformPermission('erp.hostel.allotment.view', { scope: 'branch', anyBranch: true })
   findAll(
-    @HostelUser() user: HostelPlatformUser,
+    @HostelUser() user: HoActor,
     @Query() query: QueryTransferRequestDto,
   ) {
-    return this.svc.findAll(user.institute_id, query);
+    return this.svc.findAll(user, query);
   }
 
   @Get(':id')
   @RequirePermission({ resource: 'transfer_requests', action: 'read' })
   @ApiOperation({ summary: 'Get a transfer request' })
   @ApiParam({ name: 'id', example: 1 })
+  @RequirePlatformPermission('erp.hostel.allotment.view', { scope: 'branch', anyBranch: true })
   findOne(
-    @HostelUser() user: HostelPlatformUser,
+    @HostelUser() user: HoActor,
     @Param('id', ParseIntPipe) id: number,
   ) {
-    return this.svc.findOne(user.institute_id, id);
+    return this.svc.findOne(user, id);
   }
 
   @Post(':id/approve')
@@ -106,8 +117,9 @@ export class TransferRequestsController {
       'Approve: validates room/bed/capacity, closes the current allotment as transferred and opens the new one — one transaction',
   })
   @ApiParam({ name: 'id', example: 1 })
+  @RequirePlatformPermission('erp.hostel.allotment.approve', { scope: 'branch', anyBranch: true })
   approve(
-    @HostelUser() user: HostelPlatformUser,
+    @HostelUser() user: HoActor,
     @Param('id', ParseIntPipe) id: number,
     @Body() dto: ApproveTransferRequestDto,
   ) {
@@ -118,8 +130,9 @@ export class TransferRequestsController {
   @RequirePermission({ resource: 'transfer_requests', action: 'approve' })
   @ApiOperation({ summary: 'Reject a pending request (remarks required)' })
   @ApiParam({ name: 'id', example: 1 })
+  @RequirePlatformPermission('erp.hostel.allotment.approve', { scope: 'branch', anyBranch: true })
   reject(
-    @HostelUser() user: HostelPlatformUser,
+    @HostelUser() user: HoActor,
     @Param('id', ParseIntPipe) id: number,
     @Body() dto: RejectTransferRequestDto,
   ) {
@@ -130,8 +143,9 @@ export class TransferRequestsController {
   @RequirePermission({ resource: 'transfer_requests', action: 'cancel' })
   @ApiOperation({ summary: 'Cancel a pending request' })
   @ApiParam({ name: 'id', example: 1 })
+  @RequirePlatformPermission('erp.hostel.allotment.manage', { scope: 'branch', anyBranch: true })
   cancel(
-    @HostelUser() user: HostelPlatformUser,
+    @HostelUser() user: HoActor,
     @Param('id', ParseIntPipe) id: number,
   ) {
     return this.svc.cancel(user, id);

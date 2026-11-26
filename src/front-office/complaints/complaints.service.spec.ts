@@ -4,6 +4,7 @@ import { ComplaintsService } from './complaints.service';
 import { PrismaService } from '../../prisma/prisma.service';
 import { FrontOfficeAuditService } from '../common/front-office-audit.service';
 import { FrontOfficeNotificationService } from '../notifications/front-office-notification.service';
+import { BranchWriteGate } from '../../platform-auth/branch-write-gate';
 
 const INST = 'inst-1';
 
@@ -27,6 +28,7 @@ describe('ComplaintsService', () => {
         { provide: PrismaService, useValue: mockPrisma },
         { provide: FrontOfficeAuditService, useValue: mockAudit },
         { provide: FrontOfficeNotificationService, useValue: mockNotifications },
+        { provide: BranchWriteGate, useValue: { assertWritable: jest.fn() } },
       ],
     }).compile();
 
@@ -49,7 +51,7 @@ describe('ComplaintsService', () => {
       mockPrisma.frontOfficeComplaint.findFirst.mockResolvedValue({ complaint_id: 1, priority: 'low', assigned_to: 2 });
       mockPrisma.frontOfficeEmployee.findFirst.mockResolvedValue(null);
       await expect(service.escalate(INST, 1, { to_employee_id: 5 }, 'user-1')).rejects.toThrow(NotFoundException);
-      expect(mockPrisma.frontOfficeEmployee.findFirst).toHaveBeenCalledWith({ where: { employee_id: 5, institute_id: INST } });
+      expect(mockPrisma.frontOfficeEmployee.findFirst).toHaveBeenCalledWith({ where: { AND: [{ employee_id: 5, institute_id: INST }, {}] } });
     });
 
     it('raises a low-priority complaint to high and reassigns it to the manager', async () => {

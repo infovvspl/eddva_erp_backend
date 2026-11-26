@@ -1,0 +1,4 @@
+# Real settings and keys live only on the server; never commit them.
+.env.production
+.env.staging
+keys/

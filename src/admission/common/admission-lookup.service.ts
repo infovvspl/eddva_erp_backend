@@ -1,6 +1,7 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
+import type { Where } from '../../platform-auth/scope-filter';
 
 /**
  * Institute-scoped existence checks shared by every Admission service. Each
@@ -20,12 +21,11 @@ export class AdmissionLookupService {
     instituteId: string,
     id: number,
     tx?: Prisma.TransactionClient,
+    scope: Where = {},
   ) {
     const row = await this.db(tx).admissionApplication.findFirst({
       where: {
-        application_id: id,
-        institute_id: instituteId,
-        deleted_at: null,
+        AND: [{ application_id: id, institute_id: instituteId, deleted_at: null }, scope],
       },
     });
     if (!row) throw new NotFoundException(`Application #${id} not found`);
@@ -42,6 +42,7 @@ export class AdmissionLookupService {
     instituteId: string,
     id: number,
     tx: Prisma.TransactionClient,
+    scope: Where = {},
   ) {
     const locked = await tx.$queryRaw<
       Array<{ application_id: number }>
@@ -52,7 +53,7 @@ export class AdmissionLookupService {
     `);
     if (locked.length === 0)
       throw new NotFoundException(`Application #${id} not found`);
-    return this.application(instituteId, id, tx);
+    return this.application(instituteId, id, tx, scope);
   }
 
   /**
@@ -99,9 +100,10 @@ export class AdmissionLookupService {
     instituteId: string,
     id: number,
     tx?: Prisma.TransactionClient,
+    scope: Where = {},
   ) {
     const row = await this.db(tx).admissionApplicant.findFirst({
-      where: { applicant_id: id, institute_id: instituteId, deleted_at: null },
+      where: { AND: [{ applicant_id: id, institute_id: instituteId, deleted_at: null }, scope] },
     });
     if (!row) throw new NotFoundException(`Applicant #${id} not found`);
     return row;
@@ -111,17 +113,18 @@ export class AdmissionLookupService {
     instituteId: string,
     id: number,
     tx?: Prisma.TransactionClient,
+    scope: Where = {},
   ) {
     const row = await this.db(tx).admissionEnquiry.findFirst({
-      where: { enquiry_id: id, institute_id: instituteId, deleted_at: null },
+      where: { AND: [{ enquiry_id: id, institute_id: instituteId, deleted_at: null }, scope] },
     });
     if (!row) throw new NotFoundException(`Enquiry #${id} not found`);
     return row;
   }
 
-  async test(instituteId: string, id: number, tx?: Prisma.TransactionClient) {
+  async test(instituteId: string, id: number, tx?: Prisma.TransactionClient, scope: Where = {}) {
     const row = await this.db(tx).admissionEntranceTest.findFirst({
-      where: { test_id: id, institute_id: instituteId, deleted_at: null },
+      where: { AND: [{ test_id: id, institute_id: instituteId, deleted_at: null }, scope] },
     });
     if (!row) throw new NotFoundException(`Entrance test #${id} not found`);
     return row;
@@ -146,9 +149,10 @@ export class AdmissionLookupService {
     instituteId: string,
     id: number,
     tx?: Prisma.TransactionClient,
+    scope: Where = {},
   ) {
     const row = await this.db(tx).admissionMeritList.findFirst({
-      where: { merit_list_id: id, institute_id: instituteId, deleted_at: null },
+      where: { AND: [{ merit_list_id: id, institute_id: instituteId, deleted_at: null }, scope] },
     });
     if (!row) throw new NotFoundException(`Merit list #${id} not found`);
     return row;

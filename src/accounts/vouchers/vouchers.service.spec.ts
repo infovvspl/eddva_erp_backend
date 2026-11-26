@@ -6,6 +6,7 @@ import { AccountsAuditService } from '../common/accounts-audit.service';
 import { LedgerAccountsService } from '../ledger-accounts/ledger-accounts.service';
 import { FinancialYearsService } from '../financial-years/financial-years.service';
 import { AccountsPlatformUser } from '../auth/accounts-auth.service';
+import { BranchWriteGate } from '../../platform-auth/branch-write-gate';
 
 const actor: AccountsPlatformUser = {
   eddva_user_id: 'user-1',
@@ -70,6 +71,7 @@ describe('VouchersService', () => {
         { provide: AccountsAuditService, useValue: mockAudit },
         { provide: LedgerAccountsService, useValue: mockLedgerAccounts },
         { provide: FinancialYearsService, useValue: mockFinancialYears },
+        { provide: BranchWriteGate, useValue: { assertWritable: jest.fn() } },
       ],
     }).compile();
     service = module.get(VouchersService);

@@ -1,0 +1,69 @@
+# ERP STAGING: its own compose project, container names, ports, network and env file; never touches production containers.
+# Staging database only: staging-guard.sh refuses to start if the database name does not end in _staging or _test (so never
+# erp_db, the production ERP database, nor erp_demo, the dev one).
+#
+#   cd deploy
+#   cp env.staging.example .env.staging             # fill in; never commit it
+#   ERP_IMAGE=<image> docker compose -f docker-compose.staging.yml up -d erp-api
+name: eddva-erp-staging
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  erp-api:
+    image: ${ERP_IMAGE:?set ERP_IMAGE to the image to run}
+    container_name: erp-api-staging
+    restart: unless-stopped
+    entrypoint: ["/usr/bin/tini", "--", "/deploy/staging-guard.sh"]
+    command: ["node", "dist/main.js"]
+    env_file: .env.staging
+    environment:
+      GUARDED_DB_URLS: "DATABASE_URL"
+      NODE_ENV: production
+      PORT: "3000"
+    ports:
+      - "127.0.0.1:${ERP_API_STAGING_PORT:-3120}:3000"
+    volumes:
+      - ./staging-guard.sh:/deploy/staging-guard.sh:ro
+      - erp_staging_uploads:/app/uploads
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    networks: [staging]
+    mem_limit: 1024m
+    cpus: 1.0
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      start_period: 60s
+      retries: 3
+    logging: *logging
+
+  migrate:
+    image: ${ERP_MIGRATE_IMAGE:?set ERP_MIGRATE_IMAGE to the migrate image}
+    container_name: erp-migrate-staging
+    profiles: ["tools"]
+    restart: "no"
+    entrypoint: ["/deploy/staging-guard.sh"]
+    command: ["npx", "prisma", "migrate", "deploy"]
+    env_file: .env.staging
+    environment:
+      GUARDED_DB_URLS: "DATABASE_URL"
+    volumes:
+      - ./staging-guard.sh:/deploy/staging-guard.sh:ro
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    networks: [staging]
+    mem_limit: 512m
+    logging: *logging
+
+networks:
+  staging:
+    name: eddva-erp-staging
+
+volumes:
+  erp_staging_uploads:

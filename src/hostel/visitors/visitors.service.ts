@@ -1,7 +1,7 @@
 import { HttpStatus, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
-import { HostelPlatformUser } from '../auth/hostel-auth.service';
+import { HoActor, HoWho, blockScope, bedScope, complaintScope, hoBranchOf, instituteOf, residentScope, roomScope, viaResident } from '../common/ho-actor';
 import { HostelAccessService } from '../common/hostel-access.service';
 import { HostelAuditService } from '../common/hostel-audit.service';
 import { HostelLookupService } from '../common/hostel-lookup.service';
@@ -56,15 +56,15 @@ export class VisitorsService {
     };
   }
 
-  private canViewId(actor: HostelPlatformUser) {
+  private canViewId(actor: HoActor) {
     return this.access.hasPermission(actor, 'visitors', 'view_id');
   }
 
-  async create(actor: HostelPlatformUser, dto: CreateVisitorLogDto) {
-    const resident = await this.lookup.resident(
-      actor.institute_id,
+  async create(actor: HoActor, dto: CreateVisitorLogDto) {
+    const resident = await this.lookup.resident(actor,
       dto.resident_id,
     );
+    await this.lookup.assertWritable(resident);
     if (resident.status === 'vacated') {
       throw new BusinessException(
         'RESIDENT_NOT_ACTIVE',
@@ -115,12 +115,14 @@ export class VisitorsService {
   }
 
   private where(
-    instituteId: string,
+    who: HoWho,
     query: QueryVisitorLogDto,
   ): Prisma.HostelVisitorLogWhereInput {
+    const instituteId = instituteOf(who);
     const range = buildDateRange(query.from, query.to);
     return {
       institute_id: instituteId,
+      AND: [viaResident(who)],
       resident_id: query.resident_id,
       ...(range ? { in_time: range } : {}),
       ...(query.active === true ? { out_time: null } : {}),
@@ -141,7 +143,7 @@ export class VisitorsService {
   }
 
   private async page(
-    actor: HostelPlatformUser,
+    actor: HoActor,
     where: Prisma.HostelVisitorLogWhereInput,
     query: QueryVisitorLogDto,
   ) {
@@ -163,25 +165,25 @@ export class VisitorsService {
     };
   }
 
-  findAll(actor: HostelPlatformUser, query: QueryVisitorLogDto) {
-    return this.page(actor, this.where(actor.institute_id, query), query);
+  findAll(actor: HoActor, query: QueryVisitorLogDto) {
+    return this.page(actor, this.where(actor, query), query);
   }
 
   /** Visitors still inside the hostel. */
-  active(actor: HostelPlatformUser, query: QueryVisitorLogDto) {
+  active(actor: HoActor, query: QueryVisitorLogDto) {
     return this.page(
       actor,
-      this.where(actor.institute_id, { ...query, active: true }),
+      this.where(actor, { ...query, active: true }),
       query,
     );
   }
 
-  today(actor: HostelPlatformUser, query: QueryVisitorLogDto) {
+  today(actor: HoActor, query: QueryVisitorLogDto) {
     const { start, end } = dayRange(localToday());
     return this.page(
       actor,
       {
-        ...this.where(actor.institute_id, {
+        ...this.where(actor, {
           ...query,
           from: undefined,
           to: undefined,
@@ -193,21 +195,21 @@ export class VisitorsService {
   }
 
   async residentHistory(
-    actor: HostelPlatformUser,
+    actor: HoActor,
     residentId: number,
     query: QueryVisitorLogDto,
   ) {
-    await this.lookup.resident(actor.institute_id, residentId);
+    await this.lookup.resident(actor, residentId);
     return this.page(
       actor,
-      this.where(actor.institute_id, { ...query, resident_id: residentId }),
+      this.where(actor, { ...query, resident_id: residentId }),
       query,
     );
   }
 
-  async findOne(actor: HostelPlatformUser, id: number) {
+  async findOne(actor: HoActor, id: number) {
     const row = await this.prisma.hostelVisitorLog.findFirst({
-      where: { visitor_log_id: id, institute_id: actor.institute_id },
+      where: { AND: [{ visitor_log_id: id, institute_id: actor.institute_id }, viaResident(actor)] },
       include: RESIDENT_SELECT,
     });
     if (!row) throw new NotFoundException(`Visitor log #${id} not found`);
@@ -215,8 +217,9 @@ export class VisitorsService {
   }
 
   /** Conditional update — a visitor can only be checked out once. */
-  async checkout(actor: HostelPlatformUser, id: number) {
+  async checkout(actor: HoActor, id: number) {
     const existing = await this.findOne(actor, id);
+    await this.lookup.assertWritable(existing);
     const outTime = new Date();
     if (outTime < existing.in_time) {
       throw new BusinessException(

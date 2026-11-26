@@ -21,6 +21,9 @@ import { HostelInstituteAdminViewOnlyGuard } from '../auth/hostel-institute-admi
 import { HostelPermissionsGuard } from '../auth/hostel-permissions.guard';
 import { RequirePermission } from '../auth/require-permissions.decorator';
 import { HostelUser } from '../auth/hostel-user.decorator';
+import type { HoActor } from '../common/ho-actor';
+import { PlatformOrLegacyGuard } from '../../platform-auth/platform-or-legacy.guard';
+import { RequirePlatformPermission } from '../../platform-auth/require-platform-permission';
 import type { HostelPlatformUser } from '../auth/hostel-auth.service';
 import { FeePlansService } from './fee-plans.service';
 import { InvoicesService } from './invoices.service';
@@ -39,9 +42,11 @@ import {
 @ApiTags('Hostel / Fee Plans')
 @ApiBearerAuth()
 @UseGuards(
-  HostelJwtGuard,
-  HostelInstituteAdminViewOnlyGuard,
-  HostelPermissionsGuard,
+  PlatformOrLegacyGuard(
+    HostelJwtGuard,
+    HostelInstituteAdminViewOnlyGuard,
+    HostelPermissionsGuard,
+  ),
 )
 @Controller('api/hostel/fee-plans')
 export class FeePlansController {
@@ -52,8 +57,9 @@ export class FeePlansController {
   @ApiOperation({
     summary: 'Create a room-type fee plan (optionally bundling mess)',
   })
+  @RequirePlatformPermission('erp.hostel.config.manage', { scope: 'all' })
   create(
-    @HostelUser() user: HostelPlatformUser,
+    @HostelUser() user: HoActor,
     @Body() dto: CreateHostelFeePlanDto,
   ) {
     return this.svc.create(user, dto);
@@ -62,8 +68,9 @@ export class FeePlansController {
   @Get()
   @RequirePermission({ resource: 'fee_plans', action: 'read' })
   @ApiOperation({ summary: 'List fee plans (room type, cycle, mess, active)' })
+  @RequirePlatformPermission('erp.hostel.config.view', { scope: 'branch', anyBranch: true })
   findAll(
-    @HostelUser() user: HostelPlatformUser,
+    @HostelUser() user: HoActor,
     @Query() query: QueryHostelFeePlanDto,
   ) {
     return this.svc.findAll(user.institute_id, query);
@@ -73,8 +80,9 @@ export class FeePlansController {
   @RequirePermission({ resource: 'fee_plans', action: 'read' })
   @ApiOperation({ summary: 'Get a fee plan' })
   @ApiParam({ name: 'id', example: 1 })
+  @RequirePlatformPermission('erp.hostel.config.view', { scope: 'branch', anyBranch: true })
   findOne(
-    @HostelUser() user: HostelPlatformUser,
+    @HostelUser() user: HoActor,
     @Param('id', ParseIntPipe) id: number,
   ) {
     return this.svc.findOne(user.institute_id, id);
@@ -87,8 +95,9 @@ export class FeePlansController {
       'Update a plan or activate/deactivate it. Invoices already issued keep the amount they were generated with',
   })
   @ApiParam({ name: 'id', example: 1 })
+  @RequirePlatformPermission('erp.hostel.config.manage', { scope: 'all' })
   update(
-    @HostelUser() user: HostelPlatformUser,
+    @HostelUser() user: HoActor,
     @Param('id', ParseIntPipe) id: number,
     @Body() dto: UpdateHostelFeePlanDto,
   ) {
@@ -101,8 +110,9 @@ export class FeePlansController {
     summary: 'Soft-delete a plan (issued invoices are unaffected)',
   })
   @ApiParam({ name: 'id', example: 1 })
+  @RequirePlatformPermission('erp.hostel.config.manage', { scope: 'all' })
   remove(
-    @HostelUser() user: HostelPlatformUser,
+    @HostelUser() user: HoActor,
     @Param('id', ParseIntPipe) id: number,
   ) {
     return this.svc.remove(user, id);
@@ -112,9 +122,11 @@ export class FeePlansController {
 @ApiTags('Hostel / Fee Invoices')
 @ApiBearerAuth()
 @UseGuards(
-  HostelJwtGuard,
-  HostelInstituteAdminViewOnlyGuard,
-  HostelPermissionsGuard,
+  PlatformOrLegacyGuard(
+    HostelJwtGuard,
+    HostelInstituteAdminViewOnlyGuard,
+    HostelPermissionsGuard,
+  ),
 )
 @Controller('api/hostel')
 export class InvoicesController {
@@ -129,8 +141,9 @@ export class InvoicesController {
     summary:
       'Generate an invoice for a resident and billing period; the plan amount is frozen onto the invoice',
   })
+  @RequirePlatformPermission('erp.hostel.fee.invoice', { scope: 'branch', anyBranch: true })
   generate(
-    @HostelUser() user: HostelPlatformUser,
+    @HostelUser() user: HoActor,
     @Body() dto: GenerateHostelInvoiceDto,
   ) {
     return this.svc.generate(user, dto);
@@ -142,11 +155,12 @@ export class InvoicesController {
     summary:
       'List invoices — resident, payment status, billing period/cycle, block, period date range',
   })
+  @RequirePlatformPermission('erp.hostel.fee.view', { scope: 'branch', anyBranch: true })
   findAll(
-    @HostelUser() user: HostelPlatformUser,
+    @HostelUser() user: HoActor,
     @Query() query: QueryHostelInvoiceDto,
   ) {
-    return this.svc.findAll(user.institute_id, query);
+    return this.svc.findAll(user, query);
   }
 
   @Get('invoices/outstanding')
@@ -154,50 +168,55 @@ export class InvoicesController {
   @ApiOperation({
     summary: 'Unpaid and partially paid invoices, earliest due first',
   })
+  @RequirePlatformPermission('erp.hostel.fee.view', { scope: 'branch', anyBranch: true })
   outstanding(
-    @HostelUser() user: HostelPlatformUser,
+    @HostelUser() user: HoActor,
     @Query() query: QueryHostelInvoiceDto,
   ) {
-    return this.svc.outstanding(user.institute_id, query);
+    return this.svc.outstanding(user, query);
   }
 
   @Get('invoices/due')
   @RequirePermission({ resource: 'invoices', action: 'read' })
   @ApiOperation({ summary: 'Outstanding invoices not yet past their due date' })
+  @RequirePlatformPermission('erp.hostel.fee.view', { scope: 'branch', anyBranch: true })
   due(
-    @HostelUser() user: HostelPlatformUser,
+    @HostelUser() user: HoActor,
     @Query() query: QueryHostelInvoiceDto,
   ) {
-    return this.svc.due(user.institute_id, query);
+    return this.svc.due(user, query);
   }
 
   @Get('invoices/overdue')
   @RequirePermission({ resource: 'invoices', action: 'read' })
   @ApiOperation({ summary: 'Outstanding invoices past their due date' })
+  @RequirePlatformPermission('erp.hostel.fee.view', { scope: 'branch', anyBranch: true })
   overdue(
-    @HostelUser() user: HostelPlatformUser,
+    @HostelUser() user: HoActor,
     @Query() query: QueryHostelInvoiceDto,
   ) {
-    return this.svc.overdue(user.institute_id, query);
+    return this.svc.overdue(user, query);
   }
 
   @Get('invoices/:id')
   @RequirePermission({ resource: 'invoices', action: 'read' })
   @ApiOperation({ summary: 'Get an invoice with its payments and balance' })
   @ApiParam({ name: 'id', example: 1 })
+  @RequirePlatformPermission('erp.hostel.fee.view', { scope: 'branch', anyBranch: true })
   findOne(
-    @HostelUser() user: HostelPlatformUser,
+    @HostelUser() user: HoActor,
     @Param('id', ParseIntPipe) id: number,
   ) {
-    return this.svc.findOne(user.institute_id, id);
+    return this.svc.findOne(user, id);
   }
 
   @Post('invoices/:id/cancel')
   @RequirePermission({ resource: 'invoices', action: 'cancel' })
   @ApiOperation({ summary: 'Cancel an invoice that has no payments' })
   @ApiParam({ name: 'id', example: 1 })
+  @RequirePlatformPermission('erp.hostel.fee.invoice', { scope: 'branch', anyBranch: true })
   cancel(
-    @HostelUser() user: HostelPlatformUser,
+    @HostelUser() user: HoActor,
     @Param('id', ParseIntPipe) id: number,
     @Body() dto: CancelHostelInvoiceDto,
   ) {
@@ -211,8 +230,9 @@ export class InvoicesController {
       'Record a payment. Amount must be > 0 and ≤ the outstanding balance; status becomes partially_paid / paid atomically',
   })
   @ApiParam({ name: 'id', example: 1 })
+  @RequirePlatformPermission('erp.hostel.fee.record', { scope: 'branch', anyBranch: true })
   recordPayment(
-    @HostelUser() user: HostelPlatformUser,
+    @HostelUser() user: HoActor,
     @Param('id', ParseIntPipe) id: number,
     @Body() dto: RecordHostelPaymentDto,
   ) {
@@ -223,45 +243,50 @@ export class InvoicesController {
   @RequirePermission({ resource: 'payments', action: 'read' })
   @ApiOperation({ summary: 'Payment history of one invoice' })
   @ApiParam({ name: 'id', example: 1 })
+  @RequirePlatformPermission('erp.hostel.fee.view', { scope: 'branch', anyBranch: true })
   invoicePayments(
-    @HostelUser() user: HostelPlatformUser,
+    @HostelUser() user: HoActor,
     @Param('id', ParseIntPipe) id: number,
     @Query() query: QueryHostelPaymentDto,
   ) {
-    return this.payments.forInvoice(user.institute_id, id, query);
+    return this.payments.forInvoice(user, id, query);
   }
 
   @Get('residents/:id/invoices')
   @RequirePermission({ resource: 'invoices', action: 'read' })
   @ApiOperation({ summary: 'Invoice history of one resident' })
   @ApiParam({ name: 'id', example: 1 })
+  @RequirePlatformPermission('erp.hostel.fee.view', { scope: 'branch', anyBranch: true })
   residentInvoices(
-    @HostelUser() user: HostelPlatformUser,
+    @HostelUser() user: HoActor,
     @Param('id', ParseIntPipe) id: number,
     @Query() query: QueryHostelInvoiceDto,
   ) {
-    return this.svc.residentInvoices(user.institute_id, id, query);
+    return this.svc.residentInvoices(user, id, query);
   }
 
   @Get('residents/:id/payments')
   @RequirePermission({ resource: 'payments', action: 'read' })
   @ApiOperation({ summary: 'Payment history of one resident' })
   @ApiParam({ name: 'id', example: 1 })
+  @RequirePlatformPermission('erp.hostel.fee.view', { scope: 'branch', anyBranch: true })
   residentPayments(
-    @HostelUser() user: HostelPlatformUser,
+    @HostelUser() user: HoActor,
     @Param('id', ParseIntPipe) id: number,
     @Query() query: QueryHostelPaymentDto,
   ) {
-    return this.payments.forResident(user.institute_id, id, query);
+    return this.payments.forResident(user, id, query);
   }
 }
 
 @ApiTags('Hostel / Fee Payments')
 @ApiBearerAuth()
 @UseGuards(
-  HostelJwtGuard,
-  HostelInstituteAdminViewOnlyGuard,
-  HostelPermissionsGuard,
+  PlatformOrLegacyGuard(
+    HostelJwtGuard,
+    HostelInstituteAdminViewOnlyGuard,
+    HostelPermissionsGuard,
+  ),
 )
 @Controller('api/hostel/payments')
 export class PaymentsController {
@@ -272,22 +297,24 @@ export class PaymentsController {
   @ApiOperation({
     summary: 'List payments (invoice, resident, mode, date range, receipt no)',
   })
+  @RequirePlatformPermission('erp.hostel.fee.view', { scope: 'branch', anyBranch: true })
   findAll(
-    @HostelUser() user: HostelPlatformUser,
+    @HostelUser() user: HoActor,
     @Query() query: QueryHostelPaymentDto,
   ) {
-    return this.svc.findAll(user.institute_id, query);
+    return this.svc.findAll(user, query);
   }
 
   @Get(':id')
   @RequirePermission({ resource: 'payments', action: 'read' })
   @ApiOperation({ summary: 'Get a payment' })
   @ApiParam({ name: 'id', example: 1 })
+  @RequirePlatformPermission('erp.hostel.fee.view', { scope: 'branch', anyBranch: true })
   findOne(
-    @HostelUser() user: HostelPlatformUser,
+    @HostelUser() user: HoActor,
     @Param('id', ParseIntPipe) id: number,
   ) {
-    return this.svc.findOne(user.institute_id, id);
+    return this.svc.findOne(user, id);
   }
 
   @Get(':id/receipt')
@@ -297,10 +324,11 @@ export class PaymentsController {
       'Receipt details, incl. balance left on the invoice after this payment',
   })
   @ApiParam({ name: 'id', example: 1 })
+  @RequirePlatformPermission('erp.hostel.fee.view', { scope: 'branch', anyBranch: true })
   receipt(
-    @HostelUser() user: HostelPlatformUser,
+    @HostelUser() user: HoActor,
     @Param('id', ParseIntPipe) id: number,
   ) {
-    return this.svc.receipt(user.institute_id, id);
+    return this.svc.receipt(user, id);
   }
 }

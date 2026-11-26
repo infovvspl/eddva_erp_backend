@@ -4,6 +4,8 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { AdmissionPlatformUser } from '../auth/admission-auth.service';
 import { AdmissionAuditService } from '../common/admission-audit.service';
 import { AdmissionLookupService } from '../common/admission-lookup.service';
+import { AdmissionScopeService } from '../common/admission-scope.service';
+import { AdmActor, admScopeOf } from '../common/adm-actor';
 import { AdmissionNumberingService } from '../common/admission-numbering.service';
 import { ADM_ENTITY } from '../common/admission-entities';
 import { computeFeeSummary } from '../common/admission-fee.util';
@@ -41,6 +43,7 @@ export class ConfirmationsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly lookup: AdmissionLookupService,
+    private readonly scopes: AdmissionScopeService,
     private readonly numbering: AdmissionNumberingService,
     private readonly audit: AdmissionAuditService,
     private readonly notifications: AdmissionNotificationService,
@@ -65,14 +68,10 @@ export class ConfirmationsService {
    * core to pick up (GET /confirmations?student_link_status=pending) and report
    * back through POST /confirmations/:id/link-student.
    */
-  async confirm(actor: AdmissionPlatformUser, applicationId: number) {
+  async confirm(actor: AdmActor, applicationId: number) {
     const now = new Date();
     const confirmation = await this.prisma.$transaction(async (tx) => {
-      const application = await this.lookup.lockApplication(
-        actor.institute_id,
-        applicationId,
-        tx,
-      );
+      const application = await this.scopes.lock(actor, applicationId, tx);
 
       const existing = await tx.admissionConfirmation.findUnique({
         where: { application_id: applicationId },
@@ -196,12 +195,12 @@ export class ConfirmationsService {
 
   /** Cancels a confirmation and the admission: application → cancelled, seat released. Blocked once a Student is linked. */
   async cancel(
-    actor: AdmissionPlatformUser,
+    actor: AdmActor,
     applicationId: number,
     dto: CancelConfirmationDto,
   ) {
     const cancelled = await this.prisma.$transaction(async (tx) => {
-      await this.lookup.lockApplication(actor.institute_id, applicationId, tx);
+      await this.scopes.lock(actor, applicationId, tx);
       const existing = await tx.admissionConfirmation.findUnique({
         where: { application_id: applicationId },
       });
@@ -284,18 +283,19 @@ export class ConfirmationsService {
 
   /** Records that the school core has created the Student for this confirmed admission. */
   async linkStudent(
-    actor: AdmissionPlatformUser,
+    actor: AdmActor,
     confirmationId: number,
     dto: LinkStudentDto,
   ) {
     const existing = await this.prisma.admissionConfirmation.findFirst({
       where: {
         confirmation_id: confirmationId,
-        application: { institute_id: actor.institute_id, deleted_at: null },
+        application: { institute_id: actor.institute_id, deleted_at: null, AND: [admScopeOf(actor, 'AdmissionApplication')], },
       },
     });
     if (!existing)
       throw new NotFoundException(`Confirmation #${confirmationId} not found`);
+    await this.scopes.write(actor, existing.application_id); // a closed branch is read-only
 
     const result = await this.prisma.admissionConfirmation.updateMany({
       where: {
@@ -330,7 +330,7 @@ export class ConfirmationsService {
         student_ref: dto.student_ref.trim(),
       },
     });
-    return this.findOne(actor.institute_id, confirmationId);
+    return this.findOne(actor, confirmationId);
   }
 
   private present<
@@ -349,8 +349,8 @@ export class ConfirmationsService {
     };
   }
 
-  async getForApplication(instituteId: string, applicationId: number) {
-    await this.lookup.application(instituteId, applicationId);
+  async getForApplication(actor: AdmActor, applicationId: number) {
+    await this.scopes.read(actor, applicationId);
     const confirmation = await this.prisma.admissionConfirmation.findUnique({
       where: { application_id: applicationId },
       include: INCLUDE,
@@ -362,11 +362,11 @@ export class ConfirmationsService {
     return this.present(confirmation);
   }
 
-  async findOne(instituteId: string, id: number) {
+  async findOne(actor: AdmActor, id: number) {
     const confirmation = await this.prisma.admissionConfirmation.findFirst({
       where: {
         confirmation_id: id,
-        application: { institute_id: instituteId, deleted_at: null },
+        application: { institute_id: actor.institute_id, deleted_at: null, AND: [admScopeOf(actor, 'AdmissionApplication')], },
       },
       include: INCLUDE,
     });
@@ -375,15 +375,16 @@ export class ConfirmationsService {
     return this.present(confirmation);
   }
 
-  async findAll(instituteId: string, query: QueryConfirmationDto) {
+  async findAll(actor: AdmActor, query: QueryConfirmationDto) {
     const { skip, take, page, limit } = parsePagination(query);
     const where: Prisma.AdmissionConfirmationWhereInput = {
       status: query.status,
       student_link_status: query.student_link_status,
       confirmed_date: buildDateRange(query.from, query.to),
       application: {
-        institute_id: instituteId,
+        institute_id: actor.institute_id,
         deleted_at: null,
+        AND: [admScopeOf(actor, 'AdmissionApplication')],
         program_id: query.program_id,
         session_id: query.session_id,
       },

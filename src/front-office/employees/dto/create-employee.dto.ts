@@ -1,4 +1,4 @@
-import { IsEmail, IsInt, IsNotEmpty, IsOptional, IsString, Min } from 'class-validator';
+import { IsEmail, IsInt, IsNotEmpty, IsOptional, IsString, Min, MaxLength } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 
@@ -28,4 +28,12 @@ export class CreateEmployeeDto {
   @IsOptional()
   @IsString()
   phone?: string;
+
+  @ApiPropertyOptional({
+    description: 'Platform branch id. With a platform token: the branch this record belongs to (needed when your role covers more than one branch). Ignored for the module login: the record then belongs to the whole institute.',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  branch_id?: string;
 }

@@ -6,7 +6,8 @@ import { FeeNumberingService } from '../common/fee-numbering.service';
 import { FeeNotificationService } from '../notifications/fee-notification.service';
 import { AutoPostingService } from '../../accounts/auto-posting/auto-posting.service';
 import { RecordFeePaymentDto, QueryFeePaymentDto } from './dto/payment.dto';
-import type { FeePlatformUser } from '../auth/student-fees-auth.service';
+import { FeeActor, scopeOf } from '../common/fee-actor';
+import { BranchWriteGate } from '../../platform-auth/branch-write-gate';
 
 @Injectable()
 export class FeePaymentsService {
@@ -15,6 +16,7 @@ export class FeePaymentsService {
     private readonly numbering: FeeNumberingService,
     private readonly notifications: FeeNotificationService,
     private readonly autoPosting: AutoPostingService,
+    private readonly branchGate: BranchWriteGate,
   ) {}
 
   /**
@@ -23,15 +25,17 @@ export class FeePaymentsService {
    * payments against the same structure could both pass the balance check.
    * Worth hardening the same way Admission does if this sees real traffic.
    */
-  async record(actor: FeePlatformUser, dto: RecordFeePaymentDto) {
+  async record(actor: FeeActor, dto: RecordFeePaymentDto) {
     const institute_id = requireInstituteId(actor.institute_id);
 
     if (dto.payment_mode !== 'cash' && !dto.transaction_ref?.trim()) {
       throw new BadRequestException(`A transaction reference is required for a ${dto.payment_mode.replace('_', ' ')} payment.`);
     }
 
-    const student = await this.prisma.feeStudent.findFirst({ where: { student_id: dto.student_id, institute_id } });
+    // a student of another branch is simply not found for this user
+    const student = await this.prisma.feeStudent.findFirst({ where: { AND: [{ student_id: dto.student_id, institute_id }, scopeOf(actor, 'FeeStudent')] } });
     if (!student) throw new NotFoundException(`Student #${dto.student_id} not found`);
+    if (student.branch_id) await this.branchGate.assertWritable(student.branch_id); // a closed branch takes no payment
 
     const structure = await this.prisma.feeStructure.findFirst({ where: { structure_id: dto.structure_id, institute_id } });
     if (!structure) throw new NotFoundException(`Fee structure #${dto.structure_id} not found`);
@@ -59,6 +63,7 @@ export class FeePaymentsService {
           transaction_ref: dto.transaction_ref?.trim() || null,
           receipt_number,
           recorded_by: actor.eddva_user_id,
+          branch_id: student.branch_id, // the payment stays in the student's branch
         },
       });
     });
@@ -78,6 +83,7 @@ export class FeePaymentsService {
 
     await this.autoPosting.postTuitionFeePayment({
       instituteId: institute_id,
+      branchId: student.branch_id, // the voucher is filed in the student's branch
       paymentId: payment.payment_id,
       studentId: dto.student_id,
       paymentDate: payment.payment_date,
@@ -88,11 +94,11 @@ export class FeePaymentsService {
     return payment;
   }
 
-  async findAll(instituteId: string, query: QueryFeePaymentDto) {
+  async findAll(actor: FeeActor, query: QueryFeePaymentDto) {
     const { skip, take, page, limit } = parsePagination(query);
-    const institute_id = requireInstituteId(instituteId);
+    const institute_id = requireInstituteId(actor.institute_id);
     const where = {
-      institute_id,
+      AND: [{ institute_id }, scopeOf(actor, 'FeePayment')],
       student_id: query.student_id,
       structure: {
         ...(query.class_id && { class_id: query.class_id }),
@@ -114,9 +120,9 @@ export class FeePaymentsService {
     return { data, pagination: buildMeta(total, page, limit) };
   }
 
-  async findOne(instituteId: string, id: number) {
+  async findOne(actor: FeeActor, id: number) {
     const row = await this.prisma.feePayment.findFirst({
-      where: { payment_id: id, institute_id: requireInstituteId(instituteId) },
+      where: { AND: [{ payment_id: id, institute_id: requireInstituteId(actor.institute_id) }, scopeOf(actor, 'FeePayment')] },
       include: { student: { include: { class: true } }, structure: true },
     });
     if (!row) throw new NotFoundException(`Payment #${id} not found`);
@@ -124,9 +130,9 @@ export class FeePaymentsService {
   }
 
   /** Per-student fee position across every structure for their class. */
-  async balanceForStudent(instituteId: string, studentId: number) {
-    const institute_id = requireInstituteId(instituteId);
-    const student = await this.prisma.feeStudent.findFirst({ where: { student_id: studentId, institute_id } });
+  async balanceForStudent(actor: FeeActor, studentId: number) {
+    const institute_id = requireInstituteId(actor.institute_id);
+    const student = await this.prisma.feeStudent.findFirst({ where: { AND: [{ student_id: studentId, institute_id }, scopeOf(actor, 'FeeStudent')] } });
     if (!student) throw new NotFoundException(`Student #${studentId} not found`);
 
     const [structures, payments] = await Promise.all([

@@ -19,6 +19,9 @@ import { HostelInstituteAdminViewOnlyGuard } from '../auth/hostel-institute-admi
 import { HostelPermissionsGuard } from '../auth/hostel-permissions.guard';
 import { RequirePermission } from '../auth/require-permissions.decorator';
 import { HostelUser } from '../auth/hostel-user.decorator';
+import type { HoActor } from '../common/ho-actor';
+import { PlatformOrLegacyGuard } from '../../platform-auth/platform-or-legacy.guard';
+import { RequirePlatformPermission } from '../../platform-auth/require-platform-permission';
 import type { HostelPlatformUser } from '../auth/hostel-auth.service';
 import { DisciplineService } from './discipline.service';
 import {
@@ -30,9 +33,11 @@ import {
 @ApiTags('Hostel / Discipline')
 @ApiBearerAuth()
 @UseGuards(
-  HostelJwtGuard,
-  HostelInstituteAdminViewOnlyGuard,
-  HostelPermissionsGuard,
+  PlatformOrLegacyGuard(
+    HostelJwtGuard,
+    HostelInstituteAdminViewOnlyGuard,
+    HostelPermissionsGuard,
+  ),
 )
 @Controller('api/hostel')
 export class DisciplineController {
@@ -45,8 +50,9 @@ export class DisciplineController {
       'Record a discipline incident for a resident (optionally linked to one of their gate passes)',
   })
   @ApiParam({ name: 'id', example: 1 })
+  @RequirePlatformPermission('erp.hostel.discipline.manage', { scope: 'branch', anyBranch: true })
   create(
-    @HostelUser() user: HostelPlatformUser,
+    @HostelUser() user: HoActor,
     @Param('id', ParseIntPipe) id: number,
     @Body() dto: CreateDisciplineRecordDto,
   ) {
@@ -57,12 +63,13 @@ export class DisciplineController {
   @RequirePermission({ resource: 'discipline', action: 'read' })
   @ApiOperation({ summary: 'Discipline history of one resident' })
   @ApiParam({ name: 'id', example: 1 })
+  @RequirePlatformPermission('erp.hostel.discipline.view', { scope: 'branch', anyBranch: true })
   residentHistory(
-    @HostelUser() user: HostelPlatformUser,
+    @HostelUser() user: HoActor,
     @Param('id', ParseIntPipe) id: number,
     @Query() query: QueryDisciplineDto,
   ) {
-    return this.svc.residentHistory(user.institute_id, id, query);
+    return this.svc.residentHistory(user, id, query);
   }
 
   @Get('discipline-records')
@@ -70,22 +77,24 @@ export class DisciplineController {
   @ApiOperation({
     summary: 'List discipline records (category, action, resident, date range)',
   })
+  @RequirePlatformPermission('erp.hostel.discipline.view', { scope: 'branch', anyBranch: true })
   findAll(
-    @HostelUser() user: HostelPlatformUser,
+    @HostelUser() user: HoActor,
     @Query() query: QueryDisciplineDto,
   ) {
-    return this.svc.findAll(user.institute_id, query);
+    return this.svc.findAll(user, query);
   }
 
   @Get('discipline-records/:id')
   @RequirePermission({ resource: 'discipline', action: 'read' })
   @ApiOperation({ summary: 'Get a discipline record' })
   @ApiParam({ name: 'id', example: 1 })
+  @RequirePlatformPermission('erp.hostel.discipline.view', { scope: 'branch', anyBranch: true })
   findOne(
-    @HostelUser() user: HostelPlatformUser,
+    @HostelUser() user: HoActor,
     @Param('id', ParseIntPipe) id: number,
   ) {
-    return this.svc.findOne(user.institute_id, id);
+    return this.svc.findOne(user, id);
   }
 
   @Post('discipline-records/:id/link-gate-pass')
@@ -94,8 +103,9 @@ export class DisciplineController {
     summary: "Link a record to one of the same resident's gate passes",
   })
   @ApiParam({ name: 'id', example: 1 })
+  @RequirePlatformPermission('erp.hostel.discipline.manage', { scope: 'branch', anyBranch: true })
   link(
-    @HostelUser() user: HostelPlatformUser,
+    @HostelUser() user: HoActor,
     @Param('id', ParseIntPipe) id: number,
     @Body() dto: LinkGatePassDto,
   ) {

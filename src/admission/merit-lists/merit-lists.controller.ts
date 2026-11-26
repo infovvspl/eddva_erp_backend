@@ -21,6 +21,9 @@ import { AdmissionInstituteAdminViewOnlyGuard } from '../auth/admission-institut
 import { AdmissionPermissionsGuard } from '../auth/admission-permissions.guard';
 import { RequirePermission } from '../auth/require-permissions.decorator';
 import { AdmissionUser } from '../auth/admission-user.decorator';
+import type { AdmActor } from '../common/adm-actor';
+import { PlatformOrLegacyGuard } from '../../platform-auth/platform-or-legacy.guard';
+import { RequirePlatformPermission } from '../../platform-auth/require-platform-permission';
 import type { AdmissionPlatformUser } from '../auth/admission-auth.service';
 import { MeritListsService } from './merit-lists.service';
 import {
@@ -33,9 +36,11 @@ import {
 @ApiTags('Admission / Merit Lists')
 @ApiBearerAuth()
 @UseGuards(
-  AdmissionJwtGuard,
-  AdmissionInstituteAdminViewOnlyGuard,
-  AdmissionPermissionsGuard,
+  PlatformOrLegacyGuard(
+    AdmissionJwtGuard,
+    AdmissionInstituteAdminViewOnlyGuard,
+    AdmissionPermissionsGuard,
+  ),
 )
 @Controller('api/admission/merit-lists')
 export class MeritListsController {
@@ -46,8 +51,9 @@ export class MeritListsController {
   @ApiOperation({
     summary: 'Create a draft merit list (optionally with ranked entries)',
   })
+  @RequirePlatformPermission('erp.admission.merit_list.manage', { scope: 'branch', branchFrom: { body: 'branch_id' }, anyBranch: true })
   create(
-    @AdmissionUser() user: AdmissionPlatformUser,
+    @AdmissionUser() user: AdmActor,
     @Body() dto: CreateMeritListDto,
   ) {
     return this.svc.create(user, dto);
@@ -58,30 +64,33 @@ export class MeritListsController {
   @ApiOperation({
     summary: 'List merit lists (filter by session, program, published/draft)',
   })
+  @RequirePlatformPermission('erp.admission.merit_list.view', { scope: 'branch', anyBranch: true })
   findAll(
-    @AdmissionUser() user: AdmissionPlatformUser,
+    @AdmissionUser() user: AdmActor,
     @Query() query: QueryMeritListDto,
   ) {
-    return this.svc.findAll(user.institute_id, query);
+    return this.svc.findAll(user, query);
   }
 
   @Get(':id')
   @RequirePermission({ resource: 'merit_lists', action: 'read' })
   @ApiOperation({ summary: 'Get a merit list with ranked entries' })
   @ApiParam({ name: 'id', example: 1 })
+  @RequirePlatformPermission('erp.admission.merit_list.view', { scope: 'branch', anyBranch: true })
   findOne(
-    @AdmissionUser() user: AdmissionPlatformUser,
+    @AdmissionUser() user: AdmActor,
     @Param('id', ParseIntPipe) id: number,
   ) {
-    return this.svc.findOne(user.institute_id, id);
+    return this.svc.findOne(user, id);
   }
 
   @Patch(':id')
   @RequirePermission({ resource: 'merit_lists', action: 'update' })
   @ApiOperation({ summary: 'Edit name/criteria of a draft merit list' })
   @ApiParam({ name: 'id', example: 1 })
+  @RequirePlatformPermission('erp.admission.merit_list.manage', { scope: 'branch', anyBranch: true })
   update(
-    @AdmissionUser() user: AdmissionPlatformUser,
+    @AdmissionUser() user: AdmActor,
     @Param('id', ParseIntPipe) id: number,
     @Body() dto: UpdateMeritListDto,
   ) {
@@ -92,8 +101,9 @@ export class MeritListsController {
   @RequirePermission({ resource: 'merit_lists', action: 'update' })
   @ApiOperation({ summary: 'Replace all entries of a draft merit list' })
   @ApiParam({ name: 'id', example: 1 })
+  @RequirePlatformPermission('erp.admission.merit_list.manage', { scope: 'branch', anyBranch: true })
   replaceEntries(
-    @AdmissionUser() user: AdmissionPlatformUser,
+    @AdmissionUser() user: AdmActor,
     @Param('id', ParseIntPipe) id: number,
     @Body() dto: ReplaceMeritEntriesDto,
   ) {
@@ -107,8 +117,9 @@ export class MeritListsController {
       'Publish a draft merit list (irreversible): selected → shortlisted, waitlisted → waitlisted applications',
   })
   @ApiParam({ name: 'id', example: 1 })
+  @RequirePlatformPermission('erp.admission.merit_list.publish', { scope: 'branch', anyBranch: true })
   publish(
-    @AdmissionUser() user: AdmissionPlatformUser,
+    @AdmissionUser() user: AdmActor,
     @Param('id', ParseIntPipe) id: number,
   ) {
     return this.svc.publish(user, id);

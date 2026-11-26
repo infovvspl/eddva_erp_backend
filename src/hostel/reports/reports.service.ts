@@ -18,6 +18,7 @@ import {
   Prisma,
 } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
+import { HoWho, blockScope, complaintScope, instituteOf, residentScope, viaResident } from '../common/ho-actor';
 import { HostelOccupancyStatsService } from '../common/hostel-occupancy-stats.service';
 import { AttendanceService } from '../attendance/attendance.service';
 import { GatePassesService } from '../gate-passes/gate-passes.service';
@@ -64,44 +65,46 @@ export class ReportsService {
   }
 
   private async rows(
-    instituteId: string,
+    who: HoWho,
     report: ReportName,
     q: HostelReportQueryDto,
   ): Promise<CsvRow[]> {
+    const instituteId = instituteOf(who);
     switch (report) {
       case 'occupancy':
-        return this.occupancy(instituteId, q);
+        return this.occupancy(who, q);
       case 'room-occupancy':
-        return this.roomOccupancy(instituteId, q);
+        return this.roomOccupancy(who, q);
       case 'residents':
-        return this.residents(instituteId, q);
+        return this.residents(who, q);
       case 'allotment-history':
-        return this.allotmentHistory(instituteId, q);
+        return this.allotmentHistory(who, q);
       case 'gate-movement':
-        return this.gateMovement(instituteId, q);
+        return this.gateMovement(who, q);
       case 'overdue-residents':
-        return this.overdueResidents(instituteId, q);
+        return this.overdueResidents(who, q);
       case 'attendance':
-        return this.attendanceReport(instituteId, q);
+        return this.attendanceReport(who, q);
       case 'unaccounted-absences':
-        return this.unaccounted(instituteId, q);
+        return this.unaccounted(who, q);
       case 'visitors':
-        return this.visitors(instituteId, q);
+        return this.visitors(who, q);
       case 'mess-consumption':
-        return this.messConsumption(instituteId, q);
+        return this.messConsumption(who, q);
       case 'complaints':
-        return this.complaints(instituteId, q);
+        return this.complaints(who, q);
       case 'fee-outstanding':
-        return this.feeOutstanding(instituteId, q);
+        return this.feeOutstanding(who, q);
       case 'fee-payments':
-        return this.feePayments(instituteId, q);
+        return this.feePayments(who, q);
       case 'discipline':
-        return this.discipline(instituteId, q);
+        return this.discipline(who, q);
     }
   }
 
-  async run(instituteId: string, report: ReportName, q: HostelReportQueryDto) {
-    const all = await this.rows(instituteId, report, q);
+  async run(who: HoWho, report: ReportName, q: HostelReportQueryDto) {
+    const instituteId = instituteOf(who);
+    const all = await this.rows(who, report, q);
     const { skip, take, page, limit } = parsePagination(q);
     return {
       report,
@@ -115,20 +118,22 @@ export class ReportsService {
   }
 
   async exportCsv(
-    instituteId: string,
+    who: HoWho,
     report: ReportName,
     q: HostelReportQueryDto,
   ) {
-    return toCsv(await this.rows(instituteId, report, q));
+    const instituteId = instituteOf(who);
+    return toCsv(await this.rows(who, report, q));
   }
 
   // ─── Occupancy ────────────────────────────────────────────────────────────
 
   private async occupancy(
-    instituteId: string,
+    who: HoWho,
     q: HostelReportQueryDto,
   ): Promise<CsvRow[]> {
-    const rooms = await this.stats.rooms(instituteId, {
+    const instituteId = instituteOf(who);
+    const rooms = await this.stats.rooms(who, {
       ...(q.block_id ? { block_id: q.block_id } : {}),
       ...(enumParam(q.room_type, Object.values(HostelRoomType), 'room_type')
         ? { room_type: q.room_type as HostelRoomType }
@@ -137,6 +142,7 @@ export class ReportsService {
     const blocks = await this.prisma.hostelBlock.findMany({
       where: {
         institute_id: instituteId,
+        AND: [blockScope(who)],
         deleted_at: null,
         ...(q.block_id ? { block_id: q.block_id } : {}),
       },
@@ -164,9 +170,10 @@ export class ReportsService {
   }
 
   private async roomOccupancy(
-    instituteId: string,
+    who: HoWho,
     q: HostelReportQueryDto,
   ): Promise<CsvRow[]> {
+    const instituteId = instituteOf(who);
     const roomType = enumParam(
       q.room_type,
       Object.values(HostelRoomType),
@@ -177,13 +184,13 @@ export class ReportsService {
       Object.values(HostelRoomStatus),
       'status',
     );
-    const rooms = await this.stats.rooms(instituteId, {
+    const rooms = await this.stats.rooms(who, {
       ...(q.block_id ? { block_id: q.block_id } : {}),
       ...(roomType ? { room_type: roomType } : {}),
       ...(status ? { status } : {}),
     });
     const blocks = await this.prisma.hostelBlock.findMany({
-      where: { institute_id: instituteId },
+      where: { AND: [{ institute_id: instituteId }, blockScope(who)] },
       select: { block_id: true, name: true },
     });
     const names = new Map(blocks.map((b) => [b.block_id, b.name]));
@@ -202,9 +209,10 @@ export class ReportsService {
   // ─── People & placement ───────────────────────────────────────────────────
 
   private async residents(
-    instituteId: string,
+    who: HoWho,
     q: HostelReportQueryDto,
   ): Promise<CsvRow[]> {
+    const instituteId = instituteOf(who);
     const status = enumParam(
       q.status,
       Object.values(HostelResidentStatus),
@@ -218,6 +226,7 @@ export class ReportsService {
     const list = await this.prisma.hostelResident.findMany({
       where: {
         institute_id: instituteId,
+        AND: [residentScope(who)],
         status,
         gender,
         ...this.placement(q),
@@ -266,9 +275,10 @@ export class ReportsService {
   }
 
   private async allotmentHistory(
-    instituteId: string,
+    who: HoWho,
     q: HostelReportQueryDto,
   ): Promise<CsvRow[]> {
+    const instituteId = instituteOf(who);
     const status = enumParam(
       q.status,
       Object.values(HostelAllotmentStatus),
@@ -278,6 +288,7 @@ export class ReportsService {
     const list = await this.prisma.hostelRoomAllotment.findMany({
       where: {
         institute_id: instituteId,
+        AND: [viaResident(who)],
         status,
         resident_id: q.resident_id,
         room_id: q.room_id,
@@ -354,9 +365,10 @@ export class ReportsService {
   }
 
   private async gateMovement(
-    instituteId: string,
+    who: HoWho,
     q: HostelReportQueryDto,
   ): Promise<CsvRow[]> {
+    const instituteId = instituteOf(who);
     const status = enumParam(
       q.status,
       Object.values(HostelGatePassStatus),
@@ -366,6 +378,7 @@ export class ReportsService {
     const list = await this.prisma.hostelGatePass.findMany({
       where: {
         institute_id: instituteId,
+        AND: [viaResident(who)],
         status,
         resident_id: q.resident_id,
         ...(range ? { requested_out_at: range } : {}),
@@ -381,14 +394,15 @@ export class ReportsService {
   }
 
   private async overdueResidents(
-    instituteId: string,
+    who: HoWho,
     q: HostelReportQueryDto,
   ): Promise<CsvRow[]> {
+    const instituteId = instituteOf(who);
     const now = new Date();
     const list = await this.prisma.hostelGatePass.findMany({
       where: {
         AND: [
-          GatePassesService.overdueWhere(instituteId, now),
+          GatePassesService.overdueWhere(instituteId, now, who),
           q.block_id || q.room_id ? { resident: this.placement(q) } : {},
         ],
       },
@@ -415,9 +429,10 @@ export class ReportsService {
   // ─── Attendance ───────────────────────────────────────────────────────────
 
   private async attendanceReport(
-    instituteId: string,
+    who: HoWho,
     q: HostelReportQueryDto,
   ): Promise<CsvRow[]> {
+    const instituteId = instituteOf(who);
     const status = enumParam(
       q.status,
       Object.values(HostelAttendanceStatus),
@@ -432,6 +447,7 @@ export class ReportsService {
     const list = await this.prisma.hostelAttendance.findMany({
       where: {
         institute_id: instituteId,
+        AND: [viaResident(who)],
         status,
         session,
         resident_id: q.resident_id,
@@ -457,9 +473,10 @@ export class ReportsService {
   }
 
   private async unaccounted(
-    instituteId: string,
+    who: HoWho,
     q: HostelReportQueryDto,
   ): Promise<CsvRow[]> {
+    const instituteId = instituteOf(who);
     const session = enumParam(
       q.session,
       Object.values(HostelAttendanceSession),
@@ -469,7 +486,7 @@ export class ReportsService {
     const to = q.to ?? from;
     parseDateOnly(from, 'from');
     parseDateOnly(to, 'to');
-    const result = await this.attendance.unaccountedAll(instituteId, {
+    const result = await this.attendance.unaccountedAll(who, {
       from,
       to,
       session,
@@ -491,13 +508,15 @@ export class ReportsService {
   // ─── Visitors (no ID proof data — masked or otherwise — in reports) ──────
 
   private async visitors(
-    instituteId: string,
+    who: HoWho,
     q: HostelReportQueryDto,
   ): Promise<CsvRow[]> {
+    const instituteId = instituteOf(who);
     const range = buildDateRange(q.from, q.to);
     const list = await this.prisma.hostelVisitorLog.findMany({
       where: {
         institute_id: instituteId,
+        AND: [viaResident(who)],
         resident_id: q.resident_id,
         ...(range ? { in_time: range } : {}),
         ...(q.block_id || q.room_id ? { resident: this.placement(q) } : {}),
@@ -526,9 +545,10 @@ export class ReportsService {
   // ─── Mess ─────────────────────────────────────────────────────────────────
 
   private async messConsumption(
-    instituteId: string,
+    who: HoWho,
     q: HostelReportQueryDto,
   ): Promise<CsvRow[]> {
+    const instituteId = instituteOf(who);
     const meal = enumParam(
       q.meal_type,
       Object.values(HostelMealType),
@@ -539,6 +559,7 @@ export class ReportsService {
       by: ['meal_date', 'meal_type', 'status'],
       where: {
         institute_id: instituteId,
+        AND: [viaResident(who)],
         meal_type: meal,
         ...(range ? { meal_date: range } : {}),
         ...(q.block_id ? { resident: this.placement(q) } : {}),
@@ -575,9 +596,10 @@ export class ReportsService {
   // ─── Complaints ───────────────────────────────────────────────────────────
 
   private async complaints(
-    instituteId: string,
+    who: HoWho,
     q: HostelReportQueryDto,
   ): Promise<CsvRow[]> {
+    const instituteId = instituteOf(who);
     const status = enumParam(
       q.status,
       Object.values(HostelComplaintStatus),
@@ -592,6 +614,7 @@ export class ReportsService {
     const list = await this.prisma.hostelComplaint.findMany({
       where: {
         institute_id: instituteId,
+        AND: [complaintScope(who)],
         status,
         category,
         resident_id: q.resident_id,
@@ -631,9 +654,10 @@ export class ReportsService {
   // ─── Fees ─────────────────────────────────────────────────────────────────
 
   private async feeOutstanding(
-    instituteId: string,
+    who: HoWho,
     q: HostelReportQueryDto,
   ): Promise<CsvRow[]> {
+    const instituteId = instituteOf(who);
     const status = enumParam(
       q.status,
       Object.values(HostelInvoicePaymentStatus),
@@ -643,6 +667,7 @@ export class ReportsService {
     const list = await this.prisma.hostelFeeInvoice.findMany({
       where: {
         institute_id: instituteId,
+        AND: [viaResident(who)],
         ...OUTSTANDING,
         ...(status ? { payment_status: status } : {}),
         resident_id: q.resident_id,
@@ -679,9 +704,10 @@ export class ReportsService {
   }
 
   private async feePayments(
-    instituteId: string,
+    who: HoWho,
     q: HostelReportQueryDto,
   ): Promise<CsvRow[]> {
+    const instituteId = instituteOf(who);
     const mode = enumParam(
       q.payment_mode,
       Object.values(HostelPaymentMode),
@@ -691,6 +717,7 @@ export class ReportsService {
     const list = await this.prisma.hostelFeePayment.findMany({
       where: {
         institute_id: instituteId,
+        AND: [viaResident(who)],
         payment_mode: mode,
         resident_id: q.resident_id,
         ...(range ? { payment_date: range } : {}),
@@ -719,9 +746,10 @@ export class ReportsService {
   // ─── Discipline ───────────────────────────────────────────────────────────
 
   private async discipline(
-    instituteId: string,
+    who: HoWho,
     q: HostelReportQueryDto,
   ): Promise<CsvRow[]> {
+    const instituteId = instituteOf(who);
     const category = enumParam(
       q.category,
       Object.values(HostelDisciplineCategory),
@@ -731,6 +759,7 @@ export class ReportsService {
     const list = await this.prisma.hostelDisciplineRecord.findMany({
       where: {
         institute_id: instituteId,
+        AND: [viaResident(who)],
         category,
         resident_id: q.resident_id,
         ...(range ? { incident_date: range } : {}),

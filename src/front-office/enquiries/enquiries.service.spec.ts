@@ -4,6 +4,7 @@ import { EnquiriesService } from './enquiries.service';
 import { PrismaService } from '../../prisma/prisma.service';
 import { FrontOfficeAuditService } from '../common/front-office-audit.service';
 import { FrontOfficeNotificationService } from '../notifications/front-office-notification.service';
+import { BranchWriteGate } from '../../platform-auth/branch-write-gate';
 
 const INST = 'inst-1';
 
@@ -26,6 +27,7 @@ describe('EnquiriesService', () => {
         { provide: PrismaService, useValue: mockPrisma },
         { provide: FrontOfficeAuditService, useValue: mockAudit },
         { provide: FrontOfficeNotificationService, useValue: mockNotifications },
+        { provide: BranchWriteGate, useValue: { assertWritable: jest.fn() } },
       ],
     }).compile();
 
@@ -97,7 +99,7 @@ describe('EnquiriesService', () => {
       mockPrisma.frontOfficeEnquiry.findFirst.mockResolvedValue({ enquiry_id: 1, enquirer_name: 'Anita', assigned_to: null });
       mockPrisma.frontOfficeEmployee.findFirst.mockResolvedValue(null);
       await expect(service.assign(INST, 1, { assigned_to: 2 }, 'user-1')).rejects.toThrow(NotFoundException);
-      expect(mockPrisma.frontOfficeEmployee.findFirst).toHaveBeenCalledWith({ where: { employee_id: 2, institute_id: INST } });
+      expect(mockPrisma.frontOfficeEmployee.findFirst).toHaveBeenCalledWith({ where: { AND: [{ employee_id: 2, institute_id: INST }, {}] } });
     });
 
     it('notifies the newly assigned employee and audits assign vs reassign correctly', async () => {

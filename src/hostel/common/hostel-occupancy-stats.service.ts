@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
+import { HoWho, instituteOf, roomScope } from './ho-actor';
 
 export interface RoomOccupancyRow {
   room_id: number;
@@ -36,11 +37,11 @@ export class HostelOccupancyStatsService {
 
   /** One query: rooms with their active-allotment count. `vacant` is 0 for rooms under maintenance. */
   async rooms(
-    instituteId: string,
+    who: HoWho,
     where: Prisma.HostelRoomWhereInput = {},
   ): Promise<RoomOccupancyRow[]> {
     const rows = await this.prisma.hostelRoom.findMany({
-      where: { institute_id: instituteId, deleted_at: null, ...where },
+      where: { AND: [{ institute_id: instituteOf(who), deleted_at: null }, roomScope(who), where] },
       select: {
         room_id: true,
         block_id: true,

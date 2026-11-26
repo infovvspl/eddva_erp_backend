@@ -13,7 +13,7 @@ describe('SalaryStructuresService.create', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
-    service = new SalaryStructuresService(mockPrisma as any, mockAudit as any);
+    service = new SalaryStructuresService(mockPrisma as any, mockAudit as any, { assertWritable: jest.fn() } as any);
     mockPrisma.staffMember.findFirst.mockResolvedValue({ staff_id: 1 });
   });
 
@@ -72,7 +72,7 @@ describe('SalaryStructuresService.getCurrent', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
-    service = new SalaryStructuresService(mockPrisma as any, {} as any);
+    service = new SalaryStructuresService(mockPrisma as any, {} as any, {} as any);
   });
 
   it('queries for a structure in force as of the given date', async () => {

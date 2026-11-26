@@ -32,6 +32,7 @@ describe('StaffMembersService.update — LMS department push', () => {
       mockNumbering as any,
       mockLeaveBalances as any,
       mockLmsSync as any,
+      { assertWritable: jest.fn() } as any,
     );
   });
 

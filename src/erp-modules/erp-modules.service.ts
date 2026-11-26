@@ -1,4 +1,9 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
+import { SyncedModulesService } from '../platform-auth/synced-modules.service';
+import { legacyPathOf } from '../module-licence/module-map';
+import { LmsModuleCatalogue } from '../module-licence/lms-module-catalogue.service';
+import { MODULE_LICENCE_CONFIG } from '../module-licence/module-licence.config';
+import type { ModuleLicenceConfig } from '../module-licence/module-licence.config';
 
 const REQUEST_TIMEOUT_MS = 10_000;
 
@@ -13,6 +18,12 @@ const REQUEST_TIMEOUT_MS = 10_000;
 export class ErpModulesService {
   private readonly logger = new Logger(ErpModulesService.name);
 
+  constructor(
+    @Inject(MODULE_LICENCE_CONFIG) private readonly licence: ModuleLicenceConfig,
+    private readonly catalogue: LmsModuleCatalogue,
+    @Optional() private readonly synced?: SyncedModulesService,
+  ) {}
+
   private config() {
     const baseUrl = process.env.LMS_BASE_URL?.replace(/\/+$/, '');
     const key = process.env.INTERNAL_API_KEY;
@@ -26,6 +37,22 @@ export class ErpModulesService {
    * because of an infrastructure hiccup.
    */
   async getEnabledModulePaths(instituteId: string | null): Promise<string[] | null> {
+    // An institute the platform has synced: its menu follows the platform (the single module master), as the licence check does.
+    if (instituteId && this.synced) {
+      const synced = await this.synced.forInstitute(instituteId).catch(() => null);
+      if (synced) return [...synced].map((m) => legacyPathOf(m)).filter((p): p is string => !!p);
+    }
+    // With the module licence check on (ERP_MODULE_LICENCE=log|enforce) the navigation reads the SAME cached list the check uses, and
+    // keeps its own rule: no list means null ("not restricted", show everything). With it off, nothing below changes.
+    if (this.licence.mode !== 'off') {
+      if (!instituteId) return null;
+      try {
+        return [...(await this.catalogue.enabledPaths(instituteId)).paths];
+      } catch {
+        return null;
+      }
+    }
+
     const cfg = this.config();
     if (!cfg || !instituteId) return null;
 

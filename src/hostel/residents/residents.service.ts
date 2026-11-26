@@ -1,7 +1,7 @@
 import { ConflictException, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
-import { HostelPlatformUser } from '../auth/hostel-auth.service';
+import { HoActor, HoWho, blockScope, bedScope, hoBranchOf, instituteOf, residentScope, roomScope, viaResident } from '../common/ho-actor';
 import { HostelAuditService } from '../common/hostel-audit.service';
 import { HostelLookupService } from '../common/hostel-lookup.service';
 import { HostelNotificationService } from '../notifications/hostel-notification.service';
@@ -63,7 +63,9 @@ export class ResidentsService {
     private readonly notifications: HostelNotificationService,
   ) {}
 
-  async create(actor: HostelPlatformUser, dto: CreateHostelResidentDto) {
+  async create(actor: HoActor, dto: CreateHostelResidentDto) {
+    const branch_id = hoBranchOf(actor);
+    await this.lookup.assertWritable({ branch_id });
     const existing = await this.prisma.hostelResident.findUnique({
       where: {
         institute_id_student_ref: {
@@ -103,6 +105,7 @@ export class ResidentsService {
         this.prisma.hostelResident.create({
           data: {
             institute_id: actor.institute_id,
+            branch_id,
             student_ref: dto.student_ref,
             admission_no: dto.admission_no,
             student_name: dto.student_name,
@@ -127,7 +130,8 @@ export class ResidentsService {
     return resident;
   }
 
-  async findAll(instituteId: string, query: QueryHostelResidentDto) {
+  async findAll(who: HoWho, query: QueryHostelResidentDto) {
+    const instituteId = instituteOf(who);
     const { skip, take, page, limit } = parsePagination(query);
     const sortBy = parseSort(query.sortBy, SORT_FIELDS, 'student_name');
 
@@ -144,7 +148,7 @@ export class ResidentsService {
       query.academic_year
     );
 
-    const where: Prisma.HostelResidentWhereInput = {
+    const base: Prisma.HostelResidentWhereInput = {
       institute_id: instituteId,
       status: query.status,
       gender: query.gender,
@@ -164,6 +168,7 @@ export class ResidentsService {
           }
         : {}),
     };
+    const where: Prisma.HostelResidentWhereInput = { AND: [base, residentScope(who)] };
     const [rows, total] = await this.prisma.$transaction([
       this.prisma.hostelResident.findMany({
         where,
@@ -180,8 +185,9 @@ export class ResidentsService {
     };
   }
 
-  async findOne(instituteId: string, id: number) {
-    await this.lookup.resident(instituteId, id);
+  async findOne(who: HoWho, id: number) {
+    const instituteId = instituteOf(who);
+    await this.lookup.resident(who, id);
     const row = await this.prisma.hostelResident.findFirstOrThrow({
       where: { resident_id: id, institute_id: instituteId },
       include: CURRENT_ALLOTMENT_INCLUDE,
@@ -190,11 +196,12 @@ export class ResidentsService {
   }
 
   async update(
-    actor: HostelPlatformUser,
+    actor: HoActor,
     id: number,
     dto: UpdateHostelResidentDto,
   ) {
-    const before = await this.lookup.resident(actor.institute_id, id);
+    const before = await this.lookup.resident(actor, id);
+    await this.lookup.assertWritable(before);
     if (dto.gender && dto.gender !== before.gender) {
       // Gender decides which blocks a resident may live in — never change it under a live allotment.
       const active = await this.prisma.hostelRoomAllotment.count({
@@ -254,13 +261,13 @@ export class ResidentsService {
    * approved) are cancelled — a suspended resident must not be able to walk out
    * on an old permit. A resident who is already out stays out until scanned in.
    */
-  async suspend(actor: HostelPlatformUser, id: number, reason: string) {
+  async suspend(actor: HoActor, id: number, reason: string) {
     const updated = await this.prisma.$transaction(async (tx) => {
-      const resident = await this.lookup.lockResident(
-        actor.institute_id,
+      const resident = await this.lookup.lockResident(actor,
         id,
         tx,
       );
+      await this.lookup.assertWritable(resident, tx);
       if (resident.status !== 'active') {
         throw new BusinessException(
           'INVALID_STATE_TRANSITION',
@@ -303,13 +310,13 @@ export class ResidentsService {
     return updated;
   }
 
-  async reinstate(actor: HostelPlatformUser, id: number, remarks?: string) {
+  async reinstate(actor: HoActor, id: number, remarks?: string) {
     const updated = await this.prisma.$transaction(async (tx) => {
-      const resident = await this.lookup.lockResident(
-        actor.institute_id,
+      const resident = await this.lookup.lockResident(actor,
         id,
         tx,
       );
+      await this.lookup.assertWritable(resident, tx);
       if (resident.status !== 'suspended') {
         throw new BusinessException(
           'INVALID_STATE_TRANSITION',
@@ -335,13 +342,13 @@ export class ResidentsService {
   }
 
   /** A vacated resident who returns to the hostel keeps the same resident row (and therefore full history). */
-  async readmit(actor: HostelPlatformUser, id: number, admittedOn?: string) {
+  async readmit(actor: HoActor, id: number, admittedOn?: string) {
     const updated = await this.prisma.$transaction(async (tx) => {
-      const resident = await this.lookup.lockResident(
-        actor.institute_id,
+      const resident = await this.lookup.lockResident(actor,
         id,
         tx,
       );
+      await this.lookup.assertWritable(resident, tx);
       if (resident.status !== 'vacated') {
         throw new BusinessException(
           'INVALID_STATE_TRANSITION',

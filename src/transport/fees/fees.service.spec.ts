@@ -4,6 +4,7 @@ import { FeesService } from './fees.service';
 import { PrismaService } from '../../prisma/prisma.service';
 import { TransportAuditService } from '../common/transport-audit.service';
 import { AutoPostingService } from '../../accounts/auto-posting/auto-posting.service';
+import { BranchWriteGate } from '../../platform-auth/branch-write-gate';
 
 describe('FeesService', () => {
   let service: FeesService;
@@ -26,6 +27,7 @@ describe('FeesService', () => {
         { provide: PrismaService, useValue: mockPrisma },
         { provide: TransportAuditService, useValue: mockAudit },
         { provide: AutoPostingService, useValue: mockAutoPosting },
+        { provide: BranchWriteGate, useValue: { assertWritable: jest.fn() } },
       ],
     }).compile();
     service = module.get(FeesService);
@@ -70,7 +72,7 @@ describe('FeesService', () => {
     });
 
     it('posts the payment to the ledger after it is recorded', async () => {
-      mockPrisma.transportPassengerFeeSubscription.findFirst.mockResolvedValue({ subscription_id: 1 });
+      mockPrisma.transportPassengerFeeSubscription.findFirst.mockResolvedValue({ subscription_id: 1, passenger: { branch_id: null } });
       const paymentDate = new Date('2026-09-01');
       mockPrisma.transportFeePayment.create.mockResolvedValue({
         payment_id: 5,
@@ -87,6 +89,7 @@ describe('FeesService', () => {
 
       expect(mockAutoPosting.postTransportFeePayment).toHaveBeenCalledWith({
         instituteId: 'INST_1',
+        branchId: null, // the passenger has no branch (the whole institute)
         paymentId: 5,
         subscriptionId: 1,
         paymentDate,

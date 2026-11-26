@@ -4,6 +4,8 @@ import { AccountMappingsService } from '../account-mappings/account-mappings.ser
 
 interface SourceInvoiceParams {
   instituteId: string;
+  /** The branch the source record belongs to (an ERP branch id); omit for the whole institute. */
+  branchId?: string | null;
   invoiceId: string;
   invoiceNumber: string;
   invoiceDate: Date;
@@ -13,6 +15,8 @@ interface SourceInvoiceParams {
 
 interface LibraryFinePaymentParams {
   instituteId: string;
+  /** The branch the source record belongs to (an ERP branch id); omit for the whole institute. */
+  branchId?: string | null;
   paymentId: number;
   fineId: number;
   paymentDate: Date;
@@ -22,6 +26,8 @@ interface LibraryFinePaymentParams {
 
 interface CanteenWalletTopupParams {
   instituteId: string;
+  /** The branch the source record belongs to (an ERP branch id); omit for the whole institute. */
+  branchId?: string | null;
   topupId: string;
   walletId: string;
   topupDate: Date;
@@ -31,6 +37,8 @@ interface CanteenWalletTopupParams {
 
 interface TransportFeePaymentParams {
   instituteId: string;
+  /** The branch the source record belongs to (an ERP branch id); omit for the whole institute. */
+  branchId?: string | null;
   paymentId: number;
   subscriptionId: number;
   paymentDate: Date;
@@ -40,6 +48,8 @@ interface TransportFeePaymentParams {
 
 interface HostelFeePaymentParams {
   instituteId: string;
+  /** The branch the source record belongs to (an ERP branch id); omit for the whole institute. */
+  branchId?: string | null;
   paymentId: number;
   invoiceId: number;
   paymentDate: Date;
@@ -49,6 +59,8 @@ interface HostelFeePaymentParams {
 
 interface PayrollDisbursementParams {
   instituteId: string;
+  /** The branch the source record belongs to (an ERP branch id); omit for the whole institute. */
+  branchId?: string | null;
   payslipId: number;
   staffId: number;
   payDate: Date;
@@ -58,6 +70,8 @@ interface PayrollDisbursementParams {
 
 interface AdmissionFeePaymentParams {
   instituteId: string;
+  /** The branch the source record belongs to (an ERP branch id); omit for the whole institute. */
+  branchId?: string | null;
   paymentId: number;
   applicationId: number;
   paymentDate: Date;
@@ -67,6 +81,8 @@ interface AdmissionFeePaymentParams {
 
 interface TuitionFeePaymentParams {
   instituteId: string;
+  /** The branch the source record belongs to (an ERP branch id); omit for the whole institute. */
+  branchId?: string | null;
   paymentId: number;
   studentId: number;
   paymentDate: Date;
@@ -76,6 +92,8 @@ interface TuitionFeePaymentParams {
 
 interface SalesReceiptParams {
   instituteId: string;
+  /** The branch the source record belongs to (an ERP branch id); omit for the whole institute. */
+  branchId?: string | null;
   receiptId: number;
   invoiceId: number;
   invoiceNumber: string;
@@ -86,6 +104,8 @@ interface SalesReceiptParams {
 
 interface PurchasePaymentParams {
   instituteId: string;
+  /** The branch the source record belongs to (an ERP branch id); omit for the whole institute. */
+  branchId?: string | null;
   paymentId: number;
   invoiceId: number;
   invoiceNumber: string;
@@ -96,6 +116,8 @@ interface PurchasePaymentParams {
 
 interface InventoryPurchaseParams {
   instituteId: string;
+  /** The branch the source record belongs to (an ERP branch id); omit for the whole institute. */
+  branchId?: string | null;
   purchaseId: number;
   invoiceNumber?: string | null;
   purchaseDate: Date;
@@ -139,6 +161,7 @@ export class AutoPostingService {
         sourceModule: 'SALES_INVOICE',
         sourceReferenceId: params.invoiceId,
         instituteId: params.instituteId,
+        branchId: params.branchId,
         userId: params.userId,
       });
     } catch (err) {
@@ -164,6 +187,7 @@ export class AutoPostingService {
         sourceModule: 'PURCHASE_INVOICE',
         sourceReferenceId: params.invoiceId,
         instituteId: params.instituteId,
+        branchId: params.branchId,
         userId: params.userId,
       });
     } catch (err) {
@@ -189,6 +213,7 @@ export class AutoPostingService {
         sourceModule: 'LIBRARY_FINE_PAYMENT',
         sourceReferenceId: String(params.paymentId),
         instituteId: params.instituteId,
+        branchId: params.branchId,
         userId: params.userId,
       });
     } catch (err) {
@@ -220,6 +245,7 @@ export class AutoPostingService {
         sourceModule: 'CANTEEN_WALLET_TOPUP',
         sourceReferenceId: params.topupId,
         instituteId: params.instituteId,
+        branchId: params.branchId,
         userId: params.userId,
       });
     } catch (err) {
@@ -245,6 +271,7 @@ export class AutoPostingService {
         sourceModule: 'TRANSPORT_FEE_PAYMENT',
         sourceReferenceId: String(params.paymentId),
         instituteId: params.instituteId,
+        branchId: params.branchId,
         userId: params.userId,
       });
     } catch (err) {
@@ -270,6 +297,7 @@ export class AutoPostingService {
         sourceModule: 'HOSTEL_FEE_PAYMENT',
         sourceReferenceId: String(params.paymentId),
         instituteId: params.instituteId,
+        branchId: params.branchId,
         userId: params.userId,
       });
     } catch (err) {
@@ -295,6 +323,7 @@ export class AutoPostingService {
         sourceModule: 'ADMISSION_FEE_PAYMENT',
         sourceReferenceId: String(params.paymentId),
         instituteId: params.instituteId,
+        branchId: params.branchId,
         userId: params.userId,
       });
     } catch (err) {
@@ -320,6 +349,7 @@ export class AutoPostingService {
         sourceModule: 'STUDENT_FEE_PAYMENT',
         sourceReferenceId: String(params.paymentId),
         instituteId: params.instituteId,
+        branchId: params.branchId,
         userId: params.userId,
       });
     } catch (err) {
@@ -350,6 +380,7 @@ export class AutoPostingService {
         sourceModule: 'SALES_RECEIPT',
         sourceReferenceId: String(params.receiptId),
         instituteId: params.instituteId,
+        branchId: params.branchId,
         userId: params.userId,
       });
     } catch (err) {
@@ -379,6 +410,7 @@ export class AutoPostingService {
         sourceModule: 'PURCHASE_PAYMENT',
         sourceReferenceId: String(params.paymentId),
         instituteId: params.instituteId,
+        branchId: params.branchId,
         userId: params.userId,
       });
     } catch (err) {
@@ -410,6 +442,7 @@ export class AutoPostingService {
         sourceModule: 'INVENTORY_STOCK_PURCHASE',
         sourceReferenceId: String(params.purchaseId),
         instituteId: params.instituteId,
+        branchId: params.branchId,
         userId: params.userId,
       });
     } catch (err) {
@@ -440,6 +473,7 @@ export class AutoPostingService {
         sourceModule: 'STAFF_PAYROLL_PAYSLIP',
         sourceReferenceId: String(params.payslipId),
         instituteId: params.instituteId,
+        branchId: params.branchId,
         userId: params.userId,
       });
     } catch (err) {

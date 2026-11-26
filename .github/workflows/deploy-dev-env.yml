@@ -1,0 +1,32 @@
+name: Deploy to the dev environment (containers) - DISABLED until WP7b
+
+# DEV (the dev ERP (database erp_demo)): serves real app users, so it is treated like production: required reviewers on the GitHub environment "dev", restricted to the dev branch, an RDS snapshot before migrating (dev and production share databases until 15 December 2026), its own ports and uploads volume.
+# Manual only (workflow_dispatch). Does nothing until the repository variable CONTAINER_DEPLOY_ENABLED is "true" (set in WP7b).
+# The PM2 workflows (deploy.yml) are separate and unchanged.
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: Deploy a new image, or roll back to the previous version
+        type: choice
+        options: [deploy, rollback]
+        default: deploy
+      sha:
+        description: Full 40-character commit sha of the image to deploy (it must be on dev). Not needed for rollback.
+        type: string
+        required: false
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  deploy:
+    uses: ./.github/workflows/_deploy-container.yml
+    with:
+      service: erp
+      environment: dev
+      action: ${{ inputs.action }}
+      sha: ${{ inputs.sha }}
+    secrets: inherit

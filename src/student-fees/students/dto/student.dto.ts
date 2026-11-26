@@ -8,6 +8,14 @@ export class CreateFeeStudentDto {
   @IsInt()
   class_id: number;
 
+  @ApiPropertyOptional({
+    description: 'Platform branch id. With a platform token: the branch this student belongs to (needed when your role covers more than one branch). Ignored for the module login: the student then belongs to the whole institute.',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  branch_id?: string;
+
   @ApiProperty({ example: 'Riya Sharma' })
   @IsString()
   @IsNotEmpty()

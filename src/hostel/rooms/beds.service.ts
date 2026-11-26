@@ -1,7 +1,7 @@
 import { ConflictException, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
-import { HostelPlatformUser } from '../auth/hostel-auth.service';
+import { HoActor, HoWho, blockScope, bedScope, hoBranchOf, instituteOf, residentScope, roomScope, viaResident } from '../common/ho-actor';
 import { HostelAuditService } from '../common/hostel-audit.service';
 import { HostelLookupService } from '../common/hostel-lookup.service';
 import { HOSTEL_ENTITY } from '../common/hostel-entities';
@@ -30,11 +30,12 @@ export class BedsService {
   ) {}
 
   async create(
-    actor: HostelPlatformUser,
+    actor: HoActor,
     roomId: number,
     dto: CreateHostelBedDto,
   ) {
-    const room = await this.lookup.room(actor.institute_id, roomId);
+    const room = await this.lookup.room(actor, roomId);
+    await this.lookup.assertWritable(room);
     const message = `Bed ${dto.bed_number} already exists in room ${room.room_number}`;
     const bed = await orConflict(message, () =>
       this.prisma.$transaction(async (tx) => {
@@ -89,10 +90,11 @@ export class BedsService {
     return bed;
   }
 
-  async findAll(instituteId: string, query: QueryHostelBedDto) {
+  async findAll(who: HoWho, query: QueryHostelBedDto) {
+    const instituteId = instituteOf(who);
     const { skip, take, page, limit } = parsePagination(query);
     const sortBy = parseSort(query.sortBy, SORT_FIELDS, 'bed_number');
-    const where: Prisma.HostelBedWhereInput = {
+    const base: Prisma.HostelBedWhereInput = {
       institute_id: instituteId,
       deleted_at: null,
       room_id: query.room_id,
@@ -105,6 +107,7 @@ export class BedsService {
         ? { bed_number: { contains: query.search, mode: 'insensitive' } }
         : {}),
     };
+    const where: Prisma.HostelBedWhereInput = { AND: [base, bedScope(who)] };
     const [data, total] = await this.prisma.$transaction([
       this.prisma.hostelBed.findMany({
         where,
@@ -140,8 +143,8 @@ export class BedsService {
     return { data, pagination: buildMeta(total, page, limit) };
   }
 
-  async findOne(instituteId: string, id: number) {
-    await this.lookup.bed(instituteId, id);
+  async findOne(who: HoWho, id: number) {
+    await this.lookup.bed(who, id);
     return this.prisma.hostelBed.findFirstOrThrow({
       where: { bed_id: id },
       include: {
@@ -156,8 +159,9 @@ export class BedsService {
     });
   }
 
-  async update(actor: HostelPlatformUser, id: number, dto: UpdateHostelBedDto) {
-    const bed = await this.lookup.bed(actor.institute_id, id);
+  async update(actor: HoActor, id: number, dto: UpdateHostelBedDto) {
+    const bed = await this.lookup.bed(actor, id);
+    await this.lookup.assertWritable(bed);
     if (
       dto.bed_number &&
       dto.bed_number.toLowerCase() !== bed.bed_number.toLowerCase()
@@ -196,8 +200,9 @@ export class BedsService {
   }
 
   /** Soft delete; an occupied bed cannot be removed. */
-  async remove(actor: HostelPlatformUser, id: number) {
-    const bed = await this.lookup.bed(actor.institute_id, id);
+  async remove(actor: HoActor, id: number) {
+    const bed = await this.lookup.bed(actor, id);
+    await this.lookup.assertWritable(bed);
     await this.prisma.$transaction(async (tx) => {
       await this.lookup.lockRooms(actor.institute_id, [bed.room_id], tx);
       const active = await tx.hostelRoomAllotment.count({
@@ -222,11 +227,12 @@ export class BedsService {
   }
 
   /** Bed occupancy overall and per block. */
-  async occupancy(instituteId: string, blockId?: number) {
+  async occupancy(who: HoWho, blockId?: number) {
     const rows = await this.prisma.hostelBed.groupBy({
       by: ['status'],
       where: {
-        institute_id: instituteId,
+        institute_id: instituteOf(who),
+        AND: [bedScope(who)],
         deleted_at: null,
         room: { deleted_at: null, ...(blockId ? { block_id: blockId } : {}) },
       },

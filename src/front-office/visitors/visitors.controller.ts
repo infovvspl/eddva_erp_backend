@@ -5,7 +5,9 @@ import { FrontOfficeInstituteAdminViewOnlyGuard } from '../auth/front-office-ins
 import { FrontOfficePermissionsGuard } from '../auth/front-office-permissions.guard';
 import { RequirePermission } from '../auth/require-permissions.decorator';
 import { FrontOfficeUser } from '../auth/front-office-user.decorator';
-import type { FrontOfficePlatformUser } from '../auth/front-office-auth.service';
+import type { FoActor } from '../common/fo-actor';
+import { PlatformOrLegacyGuard } from '../../platform-auth/platform-or-legacy.guard';
+import { RequirePlatformPermission } from '../../platform-auth/require-platform-permission';
 import { FrontOfficeAuditService } from '../common/front-office-audit.service';
 import { FO_ENTITY } from '../common/front-office-entities';
 import { FrontOfficeAccessService } from '../common/front-office-access.service';
@@ -15,7 +17,7 @@ import { UpdateVisitorDto } from './dto/update-visitor.dto';
 
 @ApiTags('Front Office / Visitors')
 @ApiBearerAuth()
-@UseGuards(FrontOfficeJwtGuard, FrontOfficeInstituteAdminViewOnlyGuard, FrontOfficePermissionsGuard)
+@UseGuards(PlatformOrLegacyGuard(FrontOfficeJwtGuard, FrontOfficeInstituteAdminViewOnlyGuard, FrontOfficePermissionsGuard))
 @Controller('api/front-office/visitors')
 export class VisitorsController {
   constructor(
@@ -25,60 +27,67 @@ export class VisitorsController {
   ) {}
 
   @Post()
+  @RequirePlatformPermission('erp.front_office.visitor.manage', { scope: 'branch', branchFrom: { body: 'branch_id' }, anyBranch: true })
   @RequirePermission({ resource: 'visitors', action: 'create' })
   @ApiOperation({ summary: 'Create a visitor master record' })
-  async create(@Body() dto: CreateVisitorDto, @FrontOfficeUser() user: FrontOfficePlatformUser) {
+  async create(@Body() dto: CreateVisitorDto, @FrontOfficeUser() user: FoActor) {
     const canViewSensitive = await this.access.hasPermission(user, 'visitors', 'sensitive_view');
-    return this.visitorsService.create(user.institute_id, dto, user.eddva_user_id, canViewSensitive);
+    return this.visitorsService.create(user.institute_id, dto, user.eddva_user_id, canViewSensitive, user);
   }
 
   @Get()
+  @RequirePlatformPermission('erp.front_office.visitor.view', { scope: 'branch', anyBranch: true })
   @RequirePermission({ resource: 'visitors', action: 'read' })
   @ApiOperation({ summary: 'List/search visitors by name, phone, email, or organization' })
   @ApiQuery({ name: 'search', required: false })
   @ApiQuery({ name: 'page', required: false })
   @ApiQuery({ name: 'limit', required: false })
-  async findAll(@FrontOfficeUser() user: FrontOfficePlatformUser, @Query('search') search?: string, @Query('page') page?: string, @Query('limit') limit?: string) {
+  async findAll(@FrontOfficeUser() user: FoActor, @Query('search') search?: string, @Query('page') page?: string, @Query('limit') limit?: string) {
     const canViewSensitive = await this.access.hasPermission(user, 'visitors', 'sensitive_view');
     return this.visitorsService.findAll(user.institute_id, 
       { search, page: page ? Number(page) : undefined, limit: limit ? Number(limit) : undefined },
       canViewSensitive,
       user.eddva_user_id,
+      user,
     );
   }
 
   @Get(':id')
+  @RequirePlatformPermission('erp.front_office.visitor.view', { scope: 'branch', anyBranch: true })
   @RequirePermission({ resource: 'visitors', action: 'read' })
   @ApiOperation({ summary: 'Get a visitor master record' })
   @ApiParam({ name: 'id', example: 1 })
-  async findOne(@Param('id', ParseIntPipe) id: number, @FrontOfficeUser() user: FrontOfficePlatformUser) {
+  async findOne(@Param('id', ParseIntPipe) id: number, @FrontOfficeUser() user: FoActor) {
     const canViewSensitive = await this.access.hasPermission(user, 'visitors', 'sensitive_view');
-    return this.visitorsService.findOne(user.institute_id, id, canViewSensitive, user.eddva_user_id);
+    return this.visitorsService.findOne(user.institute_id, id, canViewSensitive, user.eddva_user_id, user);
   }
 
   @Patch(':id')
+  @RequirePlatformPermission('erp.front_office.visitor.manage', { scope: 'branch', anyBranch: true })
   @RequirePermission({ resource: 'visitors', action: 'update' })
   @ApiOperation({ summary: 'Update a visitor master record' })
   @ApiParam({ name: 'id', example: 1 })
-  async update(@Param('id', ParseIntPipe) id: number, @Body() dto: UpdateVisitorDto, @FrontOfficeUser() user: FrontOfficePlatformUser) {
+  async update(@Param('id', ParseIntPipe) id: number, @Body() dto: UpdateVisitorDto, @FrontOfficeUser() user: FoActor) {
     const canViewSensitive = await this.access.hasPermission(user, 'visitors', 'sensitive_view');
-    return this.visitorsService.update(user.institute_id, id, dto, user.eddva_user_id, canViewSensitive);
+    return this.visitorsService.update(user.institute_id, id, dto, user.eddva_user_id, canViewSensitive, user);
   }
 
   @Get(':id/visits')
+  @RequirePlatformPermission('erp.front_office.visitor.view', { scope: 'branch', anyBranch: true })
   @RequirePermission({ resource: 'visitors', action: 'read' })
   @ApiOperation({ summary: 'Get a visitor visit (visitor_log) history' })
   @ApiParam({ name: 'id', example: 1 })
-  getVisits(@FrontOfficeUser() user: FrontOfficePlatformUser, @Param('id', ParseIntPipe) id: number) {
-    return this.visitorsService.getVisits(user.institute_id, id);
+  getVisits(@FrontOfficeUser() user: FoActor, @Param('id', ParseIntPipe) id: number) {
+    return this.visitorsService.getVisits(user.institute_id, id, user);
   }
 
   @Get(':id/appointments')
+  @RequirePlatformPermission('erp.front_office.visitor.view', { scope: 'branch', anyBranch: true })
   @RequirePermission({ resource: 'visitors', action: 'read' })
   @ApiOperation({ summary: 'Get a visitor appointment history' })
   @ApiParam({ name: 'id', example: 1 })
-  getAppointmentHistory(@FrontOfficeUser() user: FrontOfficePlatformUser, @Param('id', ParseIntPipe) id: number) {
-    return this.visitorsService.getAppointmentHistory(user.institute_id, id);
+  getAppointmentHistory(@FrontOfficeUser() user: FoActor, @Param('id', ParseIntPipe) id: number) {
+    return this.visitorsService.getAppointmentHistory(user.institute_id, id, user);
   }
 
   @Get(':id/audit')

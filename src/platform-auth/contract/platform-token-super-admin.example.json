@@ -1,0 +1,11 @@
+{
+  "ver": 2,
+  "kind": "super_admin",
+  "iss": "https://platform.eddva.in",
+  "aud": "lms",
+  "sub": "platform:7d3f0a52-91c4-4e6b-8a1d-2c5b9e4f7a30",
+  "sid": "c1f4a6e8-3b52-47d9-9e0a-6d8b1f2c4a75",
+  "amr": ["pwd", "otp"],
+  "iat": 1795000000,
+  "exp": 1795000900
+}

@@ -1,4 +1,4 @@
-import { IsEnum, IsNotEmpty, IsOptional, IsString } from 'class-validator';
+import { IsEnum, IsNotEmpty, IsOptional, IsString, MaxLength } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
 export enum PassengerTypeDto {
@@ -7,6 +7,12 @@ export enum PassengerTypeDto {
 }
 
 export class CreatePassengerDto {
+  @ApiPropertyOptional({ description: 'Which branch this is for. Needed only when your role covers more than one branch; otherwise it is your branch.' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  branch_id?: string;
+
   @ApiPropertyOptional({ example: 'STU-00234', description: 'Reference id in the parent staff/student system, if available' })
   @IsOptional()
   @IsString()

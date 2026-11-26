@@ -25,6 +25,9 @@ import { AdmissionInstituteAdminViewOnlyGuard } from '../auth/admission-institut
 import { AdmissionPermissionsGuard } from '../auth/admission-permissions.guard';
 import { RequirePermission } from '../auth/require-permissions.decorator';
 import { AdmissionUser } from '../auth/admission-user.decorator';
+import type { AdmActor } from '../common/adm-actor';
+import { PlatformOrLegacyGuard } from '../../platform-auth/platform-or-legacy.guard';
+import { RequirePlatformPermission } from '../../platform-auth/require-platform-permission';
 import type { AdmissionPlatformUser } from '../auth/admission-auth.service';
 import { DocumentsService } from './documents.service';
 import { RejectDocumentDto, UploadDocumentDto } from './dto/document.dto';
@@ -32,9 +35,11 @@ import { RejectDocumentDto, UploadDocumentDto } from './dto/document.dto';
 @ApiTags('Admission / Application Documents')
 @ApiBearerAuth()
 @UseGuards(
-  AdmissionJwtGuard,
-  AdmissionInstituteAdminViewOnlyGuard,
-  AdmissionPermissionsGuard,
+  PlatformOrLegacyGuard(
+    AdmissionJwtGuard,
+    AdmissionInstituteAdminViewOnlyGuard,
+    AdmissionPermissionsGuard,
+  ),
 )
 @Controller('api/admission/applications/:applicationId/documents')
 export class DocumentsController {
@@ -69,8 +74,9 @@ export class DocumentsController {
     summary: 'Upload an application document (PDF/JPEG/PNG/WebP, ≤10MB)',
   })
   @ApiParam({ name: 'applicationId', example: 1 })
+  @RequirePlatformPermission('erp.admission.document.manage', { scope: 'branch', anyBranch: true })
   upload(
-    @AdmissionUser() user: AdmissionPlatformUser,
+    @AdmissionUser() user: AdmActor,
     @Param('applicationId', ParseIntPipe) applicationId: number,
     @UploadedFile() file: Express.Multer.File,
     @Body() dto: UploadDocumentDto,
@@ -84,11 +90,12 @@ export class DocumentsController {
     summary: 'List documents of an application with verification status',
   })
   @ApiParam({ name: 'applicationId', example: 1 })
+  @RequirePlatformPermission('erp.admission.document.view', { scope: 'branch', anyBranch: true })
   findAll(
-    @AdmissionUser() user: AdmissionPlatformUser,
+    @AdmissionUser() user: AdmActor,
     @Param('applicationId', ParseIntPipe) applicationId: number,
   ) {
-    return this.svc.findAll(user.institute_id, applicationId);
+    return this.svc.findAll(user, applicationId);
   }
 
   @Get(':documentId')
@@ -98,12 +105,13 @@ export class DocumentsController {
   })
   @ApiParam({ name: 'applicationId', example: 1 })
   @ApiParam({ name: 'documentId', example: 1 })
+  @RequirePlatformPermission('erp.admission.document.view', { scope: 'branch', anyBranch: true })
   findOne(
-    @AdmissionUser() user: AdmissionPlatformUser,
+    @AdmissionUser() user: AdmActor,
     @Param('applicationId', ParseIntPipe) applicationId: number,
     @Param('documentId', ParseIntPipe) documentId: number,
   ) {
-    return this.svc.findOne(user.institute_id, applicationId, documentId);
+    return this.svc.findOne(user, applicationId, documentId);
   }
 
   @Get(':documentId/download')
@@ -111,14 +119,15 @@ export class DocumentsController {
   @ApiOperation({ summary: 'Download / preview the document file' })
   @ApiParam({ name: 'applicationId', example: 1 })
   @ApiParam({ name: 'documentId', example: 1 })
+  @RequirePlatformPermission('erp.admission.document.view', { scope: 'branch', anyBranch: true })
   async download(
-    @AdmissionUser() user: AdmissionPlatformUser,
+    @AdmissionUser() user: AdmActor,
     @Param('applicationId', ParseIntPipe) applicationId: number,
     @Param('documentId', ParseIntPipe) documentId: number,
     @Res() res: Response,
   ) {
     const { document, absolutePath } = await this.svc.getFileForDownload(
-      user.institute_id,
+      user,
       applicationId,
       documentId,
     );
@@ -131,8 +140,9 @@ export class DocumentsController {
   @ApiOperation({ summary: 'Verify a pending document' })
   @ApiParam({ name: 'applicationId', example: 1 })
   @ApiParam({ name: 'documentId', example: 1 })
+  @RequirePlatformPermission('erp.admission.document.verify', { scope: 'branch', anyBranch: true })
   verify(
-    @AdmissionUser() user: AdmissionPlatformUser,
+    @AdmissionUser() user: AdmActor,
     @Param('applicationId', ParseIntPipe) applicationId: number,
     @Param('documentId', ParseIntPipe) documentId: number,
   ) {
@@ -144,8 +154,9 @@ export class DocumentsController {
   @ApiOperation({ summary: 'Reject a pending document (reason required)' })
   @ApiParam({ name: 'applicationId', example: 1 })
   @ApiParam({ name: 'documentId', example: 1 })
+  @RequirePlatformPermission('erp.admission.document.verify', { scope: 'branch', anyBranch: true })
   reject(
-    @AdmissionUser() user: AdmissionPlatformUser,
+    @AdmissionUser() user: AdmActor,
     @Param('applicationId', ParseIntPipe) applicationId: number,
     @Param('documentId', ParseIntPipe) documentId: number,
     @Body() dto: RejectDocumentDto,

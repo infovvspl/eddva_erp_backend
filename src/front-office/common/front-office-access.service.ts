@@ -1,6 +1,12 @@
 import { Injectable, ForbiddenException } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import { FrontOfficePlatformUser } from '../auth/front-office-auth.service';
+import type { FoActor } from './fo-actor';
+
+/** The module's own (resource, action) pairs that a platform permission key stands in for. Anything not listed is not granted by a platform token. */
+const PLATFORM_EQUIVALENT: Record<string, string> = {
+  'visitors:sensitive_view': 'erp.front_office.visitor.view_sensitive',
+};
 
 export type FoScopeType = 'all' | 'department' | 'assigned';
 
@@ -58,6 +64,11 @@ export class FrontOfficeAccessService {
   }
 
   async hasPermission(actor: FrontOfficePlatformUser, resource: string, action: string): Promise<boolean> {
+    const platform = actor as FoActor;
+    if (platform.platform) {
+      const key = PLATFORM_EQUIVALENT[`${resource}:${action}`];
+      return !!key && !!platform.can && platform.can(key);
+    }
     if (isFoAdmin(actor)) return true;
     const { rules } = await this.getPermissionRules(actor);
     return rules.some((rule) => rule && rule.resource === resource && Array.isArray(rule.actions) && rule.actions.includes(action));

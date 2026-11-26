@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
+import { HoWho, bedScope, blockScope, complaintScope, instituteOf, residentScope, viaResident } from '../common/ho-actor';
 import { HostelOccupancyStatsService } from '../common/hostel-occupancy-stats.service';
 import { AttendanceService } from '../attendance/attendance.service';
 import { MessAttendanceService } from '../mess/mess-attendance.service';
@@ -31,18 +32,20 @@ export class DashboardService {
     private readonly mess: MessAttendanceService,
   ) {}
 
-  async occupancy(instituteId: string) {
+  async occupancy(who: HoWho) {
+    const instituteId = instituteOf(who);
     const [blocks, rooms, beds, residents] = await Promise.all([
       this.prisma.hostelBlock.groupBy({
         by: ['is_active'],
-        where: { institute_id: instituteId, deleted_at: null },
+        where: { AND: [{ institute_id: instituteId, deleted_at: null }, blockScope(who)] },
         _count: { _all: true },
       }),
-      this.stats.rooms(instituteId),
+      this.stats.rooms(who),
       this.prisma.hostelBed.groupBy({
         by: ['status'],
         where: {
           institute_id: instituteId,
+          AND: [bedScope(who)],
           deleted_at: null,
           room: { deleted_at: null },
         },
@@ -50,7 +53,7 @@ export class DashboardService {
       }),
       this.prisma.hostelResident.groupBy({
         by: ['status'],
-        where: { institute_id: instituteId },
+        where: { AND: [{ institute_id: instituteId }, residentScope(who)] },
         _count: { _all: true },
       }),
     ]);
@@ -85,7 +88,8 @@ export class DashboardService {
     };
   }
 
-  async gateStatus(instituteId: string) {
+  async gateStatus(who: HoWho) {
+    const instituteId = instituteOf(who);
     const now = new Date();
     const { start, end } = dayRange(localToday());
     const today = { gte: start, lt: end };
@@ -94,6 +98,7 @@ export class DashboardService {
         this.prisma.hostelGatePass.count({
           where: {
             institute_id: instituteId,
+            AND: [viaResident(who)],
             status: { in: ['out', 'overdue'] },
           },
         }),
@@ -101,22 +106,26 @@ export class DashboardService {
         this.prisma.hostelGatePass.count({
           where: {
             institute_id: instituteId,
+            AND: [viaResident(who)],
             status: { in: ['approved', 'out', 'overdue'] },
             actual_return_at: null,
             expected_return_at: today,
           },
         }),
         this.prisma.hostelGatePass.count({
-          where: GatePassesService.overdueWhere(instituteId, now),
+          where: GatePassesService.overdueWhere(instituteId, now, who),
         }),
         this.prisma.hostelGatePass.count({
-          where: { institute_id: instituteId, actual_out_at: today },
+          where: { institute_id: instituteId,
+            AND: [viaResident(who)], actual_out_at: today },
         }),
         this.prisma.hostelGatePass.count({
-          where: { institute_id: instituteId, actual_return_at: today },
+          where: { institute_id: instituteId,
+            AND: [viaResident(who)], actual_return_at: today },
         }),
         this.prisma.hostelGatePass.count({
-          where: { institute_id: instituteId, status: 'pending' },
+          where: { institute_id: instituteId,
+            AND: [viaResident(who)], status: 'pending' },
         }),
       ]);
     return {
@@ -129,12 +138,13 @@ export class DashboardService {
     };
   }
 
-  async attendanceStats(instituteId: string, dateStr?: string) {
+  async attendanceStats(who: HoWho, dateStr?: string) {
+    const instituteId = instituteOf(who);
     const date = dateStr ? parseDateOnly(dateStr, 'date') : localToday();
     const day = dateOnlyString(date);
     const [summary, unaccounted] = await Promise.all([
-      this.attendance.summary(instituteId, { date: day }),
-      this.attendance.unaccountedAll(instituteId, { date: day }),
+      this.attendance.summary(who, { date: day }),
+      this.attendance.unaccountedAll(who, { date: day }),
     ]);
     return {
       date: day,
@@ -147,16 +157,18 @@ export class DashboardService {
     };
   }
 
-  async complaints(instituteId: string) {
+  async complaints(who: HoWho) {
+    const instituteId = instituteOf(who);
     const [byStatus, urgent, unassigned] = await Promise.all([
       this.prisma.hostelComplaint.groupBy({
         by: ['status'],
-        where: { institute_id: instituteId },
+        where: { institute_id: instituteId, AND: [complaintScope(who)] },
         _count: { _all: true },
       }),
       this.prisma.hostelComplaint.count({
         where: {
           institute_id: instituteId,
+          AND: [complaintScope(who)],
           priority: 'urgent',
           status: { in: ['open', 'in_progress'] },
         },
@@ -164,6 +176,7 @@ export class DashboardService {
       this.prisma.hostelComplaint.count({
         where: {
           institute_id: instituteId,
+          AND: [complaintScope(who)],
           assigned_to: null,
           status: { in: ['open', 'in_progress'] },
         },
@@ -181,9 +194,10 @@ export class DashboardService {
     };
   }
 
-  async fees(instituteId: string) {
+  async fees(who: HoWho) {
+    const instituteId = instituteOf(who);
     const today = localToday();
-    const live = { institute_id: instituteId, cancelled_at: null };
+    const live = { institute_id: instituteId, AND: [viaResident(who)], cancelled_at: null };
     const [all, overdueAgg, overdueCount, outstandingCount] = await Promise.all(
       [
         this.prisma.hostelFeeInvoice.aggregate({
@@ -194,6 +208,7 @@ export class DashboardService {
         this.prisma.hostelFeeInvoice.aggregate({
           where: {
             institute_id: instituteId,
+            AND: [viaResident(who)],
             ...OUTSTANDING,
             due_date: { lt: today },
           },
@@ -202,12 +217,13 @@ export class DashboardService {
         this.prisma.hostelFeeInvoice.count({
           where: {
             institute_id: instituteId,
+            AND: [viaResident(who)],
             ...OUTSTANDING,
             due_date: { lt: today },
           },
         }),
         this.prisma.hostelFeeInvoice.count({
-          where: { institute_id: instituteId, ...OUTSTANDING },
+          where: { institute_id: instituteId, AND: [viaResident(who)], ...OUTSTANDING },
         }),
       ],
     );
@@ -226,11 +242,12 @@ export class DashboardService {
     };
   }
 
-  async messStats(instituteId: string, dateStr?: string) {
+  async messStats(who: HoWho, dateStr?: string) {
+    const instituteId = instituteOf(who);
     const day = dateOnlyString(
       dateStr ? parseDateOnly(dateStr, 'date') : localToday(),
     );
-    const summary = await this.mess.summary(instituteId, { date: day });
+    const summary = await this.mess.summary(who, { date: day });
     return {
       date: day,
       expected_meals: summary.by_meal.reduce(
@@ -246,15 +263,16 @@ export class DashboardService {
     };
   }
 
-  async summary(instituteId: string, date?: string, includeFees = true) {
+  async summary(who: HoWho, date?: string, includeFees = true) {
+    const instituteId = instituteOf(who);
     const [occupancy, gate, attendance, complaints, fees, mess] =
       await Promise.all([
-        this.occupancy(instituteId),
-        this.gateStatus(instituteId),
-        this.attendanceStats(instituteId, date),
-        this.complaints(instituteId),
-        includeFees ? this.fees(instituteId) : Promise.resolve(null),
-        this.messStats(instituteId, date),
+        this.occupancy(who),
+        this.gateStatus(who),
+        this.attendanceStats(who, date),
+        this.complaints(who),
+        includeFees ? this.fees(who) : Promise.resolve(null),
+        this.messStats(who, date),
       ]);
     return { occupancy, gate, attendance, complaints, fees, mess };
   }

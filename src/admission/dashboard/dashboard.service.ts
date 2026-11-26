@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { buildDateRange } from '../common/pagination.util';
+import { AdmActor, admScopeOf } from '../common/adm-actor';
 import { AdmissionReportQueryDto } from '../reports/dto/report-query.dto';
 import { ReportsService } from '../reports/reports.service';
 
@@ -21,7 +22,8 @@ export class DashboardService {
    * current 'active' session (or the most-recently-created one as a fallback)
    * so it never shows a confusing mix of data across old sessions.
    */
-  async summary(instituteId: string, q: AdmissionReportQueryDto) {
+  async summary(actor: AdmActor, q: AdmissionReportQueryDto) {
+    const instituteId = actor.institute_id;
     const now = new Date();
 
     // ── Auto-resolve session ────────────────────────────────────────────────
@@ -54,6 +56,7 @@ export class DashboardService {
     const applicationScope: Prisma.AdmissionApplicationWhereInput = {
       institute_id: instituteId,
       deleted_at: null,
+      AND: [admScopeOf(actor, 'AdmissionApplication')],
       session_id: resolvedSessionId,
       program_id: q.program_id,
     };
@@ -69,8 +72,8 @@ export class DashboardService {
       recentApplications,
       recentConfirmations,
     ] = await Promise.all([
-      this.reports.funnel(instituteId, effectiveQ),
-      this.reports.seats(instituteId, effectiveQ),
+      this.reports.funnel(actor, effectiveQ),
+      this.reports.seats(actor, effectiveQ),
       this.prisma.admissionEnquiry.count({
         where: {
           institute_id: instituteId,
@@ -78,6 +81,7 @@ export class DashboardService {
           status: 'new',
           program_id: q.program_id,
           created_at: buildDateRange(q.from, q.to),
+          AND: [admScopeOf(actor, 'AdmissionEnquiry')],
         },
       }),
       this.prisma.admissionEntranceTest.count({
@@ -87,6 +91,7 @@ export class DashboardService {
           session_id: resolvedSessionId,
           program_id: q.program_id,
           test_date: { gte: now },
+          AND: [admScopeOf(actor, 'AdmissionEntranceTest')],
         },
       }),
       this.prisma.admissionInterview.count({
@@ -103,6 +108,7 @@ export class DashboardService {
           program_id: q.program_id,
           status: { in: ['new', 'contacted', 'application_started'] },
           followups: { some: { next_followup_date: { lte: now } } },
+          AND: [admScopeOf(actor, 'AdmissionEnquiry')],
         },
       }),
       this.prisma.admissionPayment.aggregate({

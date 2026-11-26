@@ -14,6 +14,15 @@ import { PHONE_MESSAGE, PHONE_REGEX } from '../../common/validation';
 
 /** The person. Reused inline by application creation / enquiry conversion. */
 export class CreateApplicantDto {
+  @ApiPropertyOptional({
+    description:
+      'Which branch this is for. Needed only when your role covers more than one branch; otherwise it is your branch.',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  branch_id?: string;
+
   @ApiProperty({ example: 'Aarav Sharma' })
   @IsString()
   @IsNotEmpty()

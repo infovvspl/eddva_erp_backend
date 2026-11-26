@@ -1,7 +1,7 @@
 import { ConflictException, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
-import { HostelPlatformUser } from '../auth/hostel-auth.service';
+import { HoActor, HoWho, blockScope, bedScope, hoBranchOf, instituteOf, residentScope, roomScope, viaResident } from '../common/ho-actor';
 import { HostelAuditService } from '../common/hostel-audit.service';
 import { HostelLookupService } from '../common/hostel-lookup.service';
 import { HostelOccupancyStatsService } from '../common/hostel-occupancy-stats.service';
@@ -69,7 +69,17 @@ export class BlocksService {
     };
   }
 
-  async create(actor: HostelPlatformUser, dto: CreateHostelBlockDto) {
+  /** The warden is picked from the module's own team list; a platform user is not on it yet (WP3d), so it cannot be set on this sign-in. */
+  private refuseWardenForPlatform(actor: HoActor, wardenUserId?: string | null) {
+    if (actor.platform && wardenUserId) {
+      throw new BusinessException('ASSIGN_NOT_AVAILABLE', 'Naming a warden is not available on this sign-in yet.');
+    }
+  }
+
+  async create(actor: HoActor, dto: CreateHostelBlockDto) {
+    this.refuseWardenForPlatform(actor, dto.warden_user_id);
+    const branch_id = hoBranchOf(actor);
+    await this.lookup.assertWritable({ branch_id });
     await this.assertNameFree(actor.institute_id, dto.name);
     const warden = await this.resolveWarden(
       actor.institute_id,
@@ -81,6 +91,7 @@ export class BlocksService {
         this.prisma.hostelBlock.create({
           data: {
             institute_id: actor.institute_id,
+            branch_id,
             name: dto.name,
             gender_type: dto.gender_type,
             total_floors: dto.total_floors,
@@ -100,10 +111,11 @@ export class BlocksService {
     return block;
   }
 
-  async findAll(instituteId: string, query: QueryHostelBlockDto) {
+  async findAll(who: HoWho, query: QueryHostelBlockDto) {
+    const instituteId = instituteOf(who);
     const { skip, take, page, limit } = parsePagination(query);
     const sortBy = parseSort(query.sortBy, SORT_FIELDS, 'name');
-    const where: Prisma.HostelBlockWhereInput = {
+    const base: Prisma.HostelBlockWhereInput = {
       institute_id: instituteId,
       deleted_at: null,
       gender_type: query.gender_type,
@@ -118,6 +130,7 @@ export class BlocksService {
           }
         : {}),
     };
+    const where: Prisma.HostelBlockWhereInput = { AND: [base, blockScope(who)] };
     const [data, total] = await this.prisma.$transaction([
       this.prisma.hostelBlock.findMany({
         where,
@@ -133,16 +146,18 @@ export class BlocksService {
     return { data, pagination: buildMeta(total, page, limit) };
   }
 
-  findOne(instituteId: string, id: number) {
-    return this.lookup.block(instituteId, id);
+  findOne(who: HoWho, id: number) {
+    return this.lookup.block(who, id);
   }
 
   async update(
-    actor: HostelPlatformUser,
+    actor: HoActor,
     id: number,
     dto: UpdateHostelBlockDto,
   ) {
-    const existing = await this.lookup.block(actor.institute_id, id);
+    const existing = await this.lookup.block(actor, id);
+    await this.lookup.assertWritable(existing);
+    this.refuseWardenForPlatform(actor, dto.warden_user_id);
     if (dto.name && dto.name.toLowerCase() !== existing.name.toLowerCase()) {
       await this.assertNameFree(actor.institute_id, dto.name, id);
     }
@@ -192,11 +207,13 @@ export class BlocksService {
   }
 
   async assignWarden(
-    actor: HostelPlatformUser,
+    actor: HoActor,
     id: number,
     wardenUserId?: string | null,
   ) {
-    const existing = await this.lookup.block(actor.institute_id, id);
+    const existing = await this.lookup.block(actor, id);
+    await this.lookup.assertWritable(existing);
+    this.refuseWardenForPlatform(actor, wardenUserId);
     const warden = await this.resolveWarden(actor.institute_id, wardenUserId);
     const updated = await this.prisma.hostelBlock.update({
       where: { block_id: id },
@@ -213,8 +230,8 @@ export class BlocksService {
   }
 
   /** Soft delete. A block that still has (non-deleted) rooms is history and cannot be deleted. */
-  async remove(actor: HostelPlatformUser, id: number) {
-    await this.lookup.block(actor.institute_id, id);
+  async remove(actor: HoActor, id: number) {
+    await this.lookup.assertWritable(await this.lookup.block(actor, id));
     const rooms = await this.prisma.hostelRoom.count({
       where: { block_id: id, deleted_at: null },
     });
@@ -236,8 +253,9 @@ export class BlocksService {
   }
 
   /** Occupancy + available capacity for one block, with a per-floor breakdown. */
-  async occupancy(instituteId: string, id: number) {
-    const block = await this.lookup.block(instituteId, id);
+  async occupancy(who: HoWho, id: number) {
+    const instituteId = instituteOf(who);
+    const block = await this.lookup.block(who, id);
     const rooms = await this.stats.rooms(instituteId, { block_id: id });
     const beds = await this.prisma.hostelBed.groupBy({
       by: ['status'],
@@ -279,8 +297,9 @@ export class BlocksService {
   }
 
   /** Current residents of a block (active allotments). */
-  async residents(instituteId: string, id: number, query: QueryHostelBlockDto) {
-    await this.lookup.block(instituteId, id);
+  async residents(who: HoWho, id: number, query: QueryHostelBlockDto) {
+    const instituteId = instituteOf(who);
+    await this.lookup.block(who, id);
     const { skip, take, page, limit } = parsePagination(query);
     const where: Prisma.HostelRoomAllotmentWhereInput = {
       institute_id: instituteId,

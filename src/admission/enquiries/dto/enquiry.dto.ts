@@ -24,6 +24,15 @@ import { PHONE_MESSAGE, PHONE_REGEX } from '../../common/validation';
 import { CreateApplicantDto } from '../../applicants/dto/applicant.dto';
 
 export class CreateAdmissionEnquiryDto {
+  @ApiPropertyOptional({
+    description:
+      'Which branch this is for. Needed only when your role covers more than one branch; otherwise it is your branch.',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  branch_id?: string;
+
   @ApiProperty({ example: 'Sunita Verma' })
   @IsString()
   @IsNotEmpty()

@@ -22,6 +22,9 @@ import {
   RequirePermissions,
 } from '../auth/require-permissions.decorator';
 import { HostelUser } from '../auth/hostel-user.decorator';
+import type { HoActor } from '../common/ho-actor';
+import { PlatformOrLegacyGuard } from '../../platform-auth/platform-or-legacy.guard';
+import { RequirePlatformPermission } from '../../platform-auth/require-platform-permission';
 import type { HostelPlatformUser } from '../auth/hostel-auth.service';
 import { HostelAccessService } from '../common/hostel-access.service';
 import {
@@ -35,9 +38,11 @@ import { ReportsService } from './reports.service';
 @ApiTags('Hostel / Reports')
 @ApiBearerAuth()
 @UseGuards(
-  HostelJwtGuard,
-  HostelInstituteAdminViewOnlyGuard,
-  HostelPermissionsGuard,
+  PlatformOrLegacyGuard(
+    HostelJwtGuard,
+    HostelInstituteAdminViewOnlyGuard,
+    HostelPermissionsGuard,
+  ),
 )
 @Controller('api/hostel/reports')
 export class ReportsController {
@@ -70,13 +75,14 @@ export class ReportsController {
       'Run a report: occupancy, room-occupancy, residents, allotment-history, gate-movement, overdue-residents, attendance, unaccounted-absences, visitors, mess-consumption, complaints, fee-outstanding, fee-payments, discipline',
   })
   @ApiParam({ name: 'report', enum: REPORT_NAMES })
+  @RequirePlatformPermission('erp.hostel.report.view', { scope: 'branch', anyBranch: true })
   async run(
-    @HostelUser() user: HostelPlatformUser,
+    @HostelUser() user: HoActor,
     @Param('report') report: string,
     @Query() query: HostelReportQueryDto,
   ) {
     return this.svc.run(
-      user.institute_id,
+      user,
       await this.resolve(user, report),
       query,
     );
@@ -92,14 +98,15 @@ export class ReportsController {
       'Export any report as CSV (same filters as the JSON endpoint). Requires reports:read and reports:export',
   })
   @ApiParam({ name: 'report', enum: REPORT_NAMES })
+  @RequirePlatformPermission('erp.hostel.report.view', { scope: 'branch', anyBranch: true })
   async export(
-    @HostelUser() user: HostelPlatformUser,
+    @HostelUser() user: HoActor,
     @Param('report') report: string,
     @Query() query: HostelReportQueryDto,
     @Res() res: Response,
   ) {
     const name = await this.resolve(user, report);
-    const csv = await this.svc.exportCsv(user.institute_id, name, query);
+    const csv = await this.svc.exportCsv(user, name, query);
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader(
       'Content-Disposition',

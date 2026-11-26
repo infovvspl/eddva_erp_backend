@@ -1,3 +1,6 @@
+import { PlatformServiceKeyGuard } from '../tenancy/platform-service-key.guard';
+import { TENANCY_CONFIG, loadTenancyConfig } from '../tenancy/tenancy.config';
+import { StaffFromLmsController } from './directory/staff-from-lms';
 import { Module } from '@nestjs/common';
 import { StaffAuthModule } from './auth/staff-auth.module';
 import { StaffRolesPermissionsModule } from './roles-permissions/staff-roles-permissions.module';
@@ -62,6 +65,7 @@ import { StaffSelfServiceGuard } from './self-service/staff-self-service.guard';
     PayrollRunsController,
     DashboardController,
     StaffSelfServiceController,
+    StaffFromLmsController,
   ],
   providers: [
     StaffAuditService,
@@ -78,6 +82,9 @@ import { StaffSelfServiceGuard } from './self-service/staff-self-service.guard';
     StaffScheduler,
     DashboardService,
     StaffSelfServiceGuard,
+    // the internal LMS → ERP employee route uses the tenancy service-key guard (same key and switch)
+    { provide: TENANCY_CONFIG, useFactory: () => loadTenancyConfig() },
+    PlatformServiceKeyGuard,
   ],
   exports: [DashboardService],
 })

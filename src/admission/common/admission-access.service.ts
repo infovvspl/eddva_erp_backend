@@ -2,6 +2,13 @@ import { ForbiddenException, Injectable } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AdmissionPlatformUser } from '../auth/admission-auth.service';
 import { INSTITUTE_ADMIN_ROLE_NAMES } from '../../common/auth/institute-admin-role-names';
+import type { AdmActor } from './adm-actor';
+
+/** The checks a service makes inside a handler, as platform keys. Anything not listed is refused for a platform token (fails closed). */
+const PLATFORM_KEY_FOR: Record<string, string> = {
+  'applications.review': 'erp.admission.application.review',
+  'interviews.read': 'erp.admission.interview.view',
+};
 
 interface PermissionRule {
   resource: string;
@@ -57,6 +64,11 @@ export class AdmissionAccessService {
     resource: string,
     action: string,
   ): Promise<boolean> {
+    const platform = actor as AdmActor;
+    if (platform.platform) {
+      const key = PLATFORM_KEY_FOR[`${resource}.${action}`];
+      return key !== undefined && platform.can?.(key) === true;
+    }
     if (isAdmissionAdmin(actor)) return true;
     const { rules } = await this.getPermissionRules(actor);
     return rules.some(

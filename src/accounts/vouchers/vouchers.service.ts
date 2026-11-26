@@ -4,6 +4,8 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { AccountsAuditService } from '../common/accounts-audit.service';
 import { ACCOUNTS_ENTITY } from '../common/accounts-entities';
 import { AccountsPlatformUser } from '../auth/accounts-auth.service';
+import { BranchWriteGate } from '../../platform-auth/branch-write-gate';
+import { AccActor, accBranchOf, accScopeOf } from '../common/acc-actor';
 import { LedgerAccountsService } from '../ledger-accounts/ledger-accounts.service';
 import { FinancialYearsService } from '../financial-years/financial-years.service';
 import { CreateVoucherDto } from './dto/create-voucher.dto';
@@ -36,6 +38,8 @@ export interface AutoPostVoucherParams {
   sourceReferenceId: string;
   instituteId: string;
   userId: string;
+  /** The branch the source record belongs to (an ERP branch id); omitted/null = the whole institute. */
+  branchId?: string | null;
 }
 
 const TWO_DP_EPSILON = 0.005;
@@ -61,6 +65,7 @@ export class VouchersService {
     private readonly auditService: AccountsAuditService,
     private readonly ledgerAccountsService: LedgerAccountsService,
     private readonly financialYearsService: FinancialYearsService,
+    private readonly branchGate: BranchWriteGate,
   ) {}
 
   private async resolveVoucherType(code: string) {
@@ -145,7 +150,7 @@ export class VouchersService {
    * re-checks that nothing changed underneath it (FY closed, an account
    * deactivated) since it was last written.
    */
-  async create(dto: CreateVoucherDto, actor: AccountsPlatformUser) {
+  async create(dto: CreateVoucherDto, actor: AccActor) {
     const { eddva_user_id: userId, institute_id: instituteId } = actor;
 
     const voucherType = await this.resolveVoucherType(dto.voucherTypeCode);
@@ -154,12 +159,16 @@ export class VouchersService {
     await this.financialYearsService.assertOpenAndDateInRange(fy, voucherDate);
 
     const { entries, totalDebit, totalCredit } = await this.validateEntries(dto.entries, instituteId);
+    // Branch-wise books: the voucher is filed in the caller's branch (NULL = the whole institute, as every voucher from before)
+    const branchId = accBranchOf(actor);
+    if (branchId) await this.branchGate.assertWritable(branchId);
 
     const voucher = await this.prisma.$transaction(async (tx) => {
       const voucherNumber = await this.nextVoucherNumber(tx, voucherType.id, fy.id, voucherType.prefix);
       return tx.voucher.create({
         data: {
           instituteId,
+          branchId,
           voucherNumber,
           voucherTypeId: voucherType.id,
           fyId: fy.id,
@@ -190,12 +199,12 @@ export class VouchersService {
   }
 
   async findAll(
-    actor: AccountsPlatformUser,
+    actor: AccActor,
     filters: { fyId?: string; status?: VoucherStatus; voucherTypeCode?: string; dateFrom?: string; dateTo?: string; sourceModule?: string } = {},
     page = 1,
     limit = 25,
   ) {
-    const where: any = { instituteId: actor.institute_id };
+    const where: any = { instituteId: actor.institute_id, AND: [accScopeOf(actor, 'Voucher')] };
     if (filters.fyId) where.fyId = filters.fyId;
     if (filters.status) where.status = filters.status;
     if (filters.sourceModule) where.sourceModule = filters.sourceModule;
@@ -220,9 +229,9 @@ export class VouchersService {
     return { data, pagination: { page, limit, total, pages: Math.ceil(total / limit) } };
   }
 
-  async findOne(id: string, actor: AccountsPlatformUser) {
+  async findOne(id: string, actor: AccActor) {
     const voucher = await this.prisma.voucher.findFirst({
-      where: { id, instituteId: actor.institute_id },
+      where: { id, instituteId: actor.institute_id, AND: [accScopeOf(actor, 'Voucher')] },
       include: {
         voucherType: true,
         financialYear: true,
@@ -236,6 +245,13 @@ export class VouchersService {
     return voucher;
   }
 
+  /** For a change: the voucher inside the caller's branches, and its branch must be open (a closed branch is read-only). */
+  private async findOneForWrite(id: string, actor: AccActor) {
+    const voucher = await this.findOne(id, actor);
+    if (voucher.branchId) await this.branchGate.assertWritable(voucher.branchId);
+    return voucher;
+  }
+
   /**
    * A voucher may only be edited while DRAFT — once posted it is immutable
    * (Rule 3), and once cancelled there is nothing left to edit. Editing
@@ -244,9 +260,9 @@ export class VouchersService {
    * enforces, since an edited draft is just as eligible for `/post` as a
    * freshly created one.
    */
-  async update(id: string, dto: UpdateVoucherDto, actor: AccountsPlatformUser) {
+  async update(id: string, dto: UpdateVoucherDto, actor: AccActor) {
     const { eddva_user_id: userId, institute_id: instituteId } = actor;
-    const voucher = await this.findOne(id, actor);
+    const voucher = await this.findOneForWrite(id, actor);
 
     if (voucher.status !== VoucherStatus.DRAFT) {
       throw new BadRequestException(`Cannot edit voucher in status ${voucher.status}. Only DRAFT vouchers can be edited.`);
@@ -310,9 +326,9 @@ export class VouchersService {
     return updated;
   }
 
-  async post(id: string, actor: AccountsPlatformUser) {
+  async post(id: string, actor: AccActor) {
     const userId = actor.eddva_user_id;
-    const voucher = await this.findOne(id, actor);
+    const voucher = await this.findOneForWrite(id, actor);
 
     if (voucher.status !== VoucherStatus.DRAFT) {
       throw new BadRequestException(`Cannot post voucher in status ${voucher.status}. Must be DRAFT.`);
@@ -345,9 +361,9 @@ export class VouchersService {
    * voucher with swapped debit/credit is posted to neutralize it, dated into
    * whichever financial year is currently open.
    */
-  async cancel(id: string, dto: CancelVoucherDto, actor: AccountsPlatformUser) {
+  async cancel(id: string, dto: CancelVoucherDto, actor: AccActor) {
     const { eddva_user_id: userId, institute_id: instituteId } = actor;
-    const voucher = await this.findOne(id, actor);
+    const voucher = await this.findOneForWrite(id, actor);
 
     if (voucher.status === VoucherStatus.CANCELLED) {
       throw new ConflictException(`Voucher ${voucher.voucherNumber} is already cancelled`);
@@ -375,6 +391,7 @@ export class VouchersService {
       const reversal = await tx.voucher.create({
         data: {
           instituteId,
+          branchId: voucher.branchId,
           voucherNumber,
           voucherTypeId: voucherType.id,
           fyId: reversalFy.id,
@@ -454,6 +471,7 @@ export class VouchersService {
       return tx.voucher.create({
         data: {
           instituteId: params.instituteId,
+          branchId: params.branchId ?? null,
           voucherNumber,
           voucherTypeId: voucherType.id,
           fyId: fy.id,

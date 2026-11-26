@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { BalanceType } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
+import { AccActor, accScopeOf, includesOpeningBalances } from '../common/acc-actor';
 import { requireInstituteId } from '../../common/utils/require-institute.util';
 
 const LIST_SIZE = 6;
@@ -33,7 +34,8 @@ export class AccountsDashboardService {
   constructor(private readonly prisma: PrismaService) {}
 
   /** Net signed balance (opening + all posted movement) for the given cash/bank accounts, as of now. */
-  private async netBalance(instituteId: string, kind: 'isCashAccount' | 'isBankAccount'): Promise<number> {
+  private async netBalance(actor: AccActor, kind: 'isCashAccount' | 'isBankAccount'): Promise<number> {
+    const instituteId = actor.institute_id;
     const accounts = await this.prisma.ledgerAccount.findMany({
       where: { instituteId, [kind]: true },
       select: { id: true, openingBalance: true, openingBalanceType: true },
@@ -42,7 +44,7 @@ export class AccountsDashboardService {
 
     const movements = await this.prisma.voucherEntry.groupBy({
       by: ['accountId'],
-      where: { accountId: { in: accounts.map((a) => a.id) }, voucher: { status: 'POSTED' } },
+      where: { accountId: { in: accounts.map((a) => a.id) }, voucher: { status: 'POSTED', AND: [accScopeOf(actor, 'Voucher')] } },
       _sum: { debitAmount: true, creditAmount: true },
     });
     const movementMap = new Map(movements.map((m) => [m.accountId, m]));
@@ -51,25 +53,27 @@ export class AccountsDashboardService {
       const move = movementMap.get(a.id);
       const debit = Number(move?._sum.debitAmount ?? 0);
       const credit = Number(move?._sum.creditAmount ?? 0);
-      return sum + toSigned(Number(a.openingBalance), a.openingBalanceType) + debit - credit;
+      const opening = includesOpeningBalances(actor) ? toSigned(Number(a.openingBalance), a.openingBalanceType) : 0; // opening balances belong to the institute
+      return sum + opening + debit - credit;
     }, 0);
   }
 
   /** Every figure is limited to the caller's institute. */
-  async getSummary(instituteId: string): Promise<AccountsDashboardSummary> {
-    const instId = requireInstituteId(instituteId);
+  async getSummary(actor: AccActor): Promise<AccountsDashboardSummary> {
+    const instId = requireInstituteId(actor.institute_id);
+    const mine = { instituteId: instId, AND: [accScopeOf(actor, 'Voucher')] };
     const now = new Date();
     const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
 
     const [openFy, draftVouchers, postedThisMonth, cancelledThisMonth, cashBalance, bankBalance, recentVouchers] = await Promise.all([
       this.prisma.financialYear.findFirst({ where: { instituteId: instId, status: 'OPEN' }, select: { fyLabel: true } }),
-      this.prisma.voucher.count({ where: { instituteId: instId, status: 'DRAFT' } }),
-      this.prisma.voucher.count({ where: { instituteId: instId, status: 'POSTED', postedAt: { gte: monthStart } } }),
-      this.prisma.voucher.count({ where: { instituteId: instId, status: 'CANCELLED', cancelledAt: { gte: monthStart } } }),
-      this.netBalance(instId, 'isCashAccount'),
-      this.netBalance(instId, 'isBankAccount'),
+      this.prisma.voucher.count({ where: { ...mine, status: 'DRAFT' } }),
+      this.prisma.voucher.count({ where: { ...mine, status: 'POSTED', postedAt: { gte: monthStart } } }),
+      this.prisma.voucher.count({ where: { ...mine, status: 'CANCELLED', cancelledAt: { gte: monthStart } } }),
+      this.netBalance(actor, 'isCashAccount'),
+      this.netBalance(actor, 'isBankAccount'),
       this.prisma.voucher.findMany({
-        where: { instituteId: instId },
+        where: mine,
         orderBy: { createdAt: 'desc' },
         take: LIST_SIZE,
         select: { id: true, voucherNumber: true, voucherDate: true, narration: true, totalDebit: true, status: true },

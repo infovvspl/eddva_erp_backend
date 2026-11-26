@@ -6,12 +6,15 @@ import { FO_ENTITY } from '../common/front-office-entities';
 import { decryptIdProof, encryptIdProof, maskIdProof } from '../common/id-proof-crypto.util';
 import { CreateVisitorDto } from './dto/create-visitor.dto';
 import { UpdateVisitorDto } from './dto/update-visitor.dto';
+import { FoActor, foBranchOf, foScopeOf } from '../common/fo-actor';
+import { BranchWriteGate } from '../../platform-auth/branch-write-gate';
 
 @Injectable()
 export class VisitorsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: FrontOfficeAuditService,
+    private readonly branchGate: BranchWriteGate,
   ) {}
 
   /** Masks id_proof_number unless the caller holds sensitive-view; logs the reveal when granted. */
@@ -33,16 +36,24 @@ export class VisitorsService {
     return { ...visitor, id_proof_number: decryptIdProof(visitor.id_proof_number) };
   }
 
-  async findDuplicate(instituteId: string, phone?: string, email?: string) {
+  /** `branchId` undefined = the whole institute (the module login, as before); a string or null = only that branch (null: records with no branch). */
+  async findDuplicate(instituteId: string, phone?: string, email?: string, branchId?: string | null) {
     if (!phone && !email) return null;
     return this.prisma.frontOfficeVisitor.findFirst({
-      where: { institute_id: instituteId, OR: [phone ? { phone } : undefined, email ? { email } : undefined].filter(Boolean) as any },
+      where: {
+        institute_id: instituteId,
+        ...(branchId !== undefined ? { branch_id: branchId } : {}),
+        OR: [phone ? { phone } : undefined, email ? { email } : undefined].filter(Boolean) as any,
+      },
     });
   }
 
-  async create(instituteId: string, dto: CreateVisitorDto, actorId: string | undefined, canViewSensitive: boolean) {
+  /** Branch-wise: a visitor belongs to one branch (NULL = the whole institute, as every visitor from before). */
+  async create(instituteId: string, dto: CreateVisitorDto, actorId: string | undefined, canViewSensitive: boolean, actor?: FoActor) {
     const institute_id = requireInstituteId(instituteId);
-    const duplicate = await this.findDuplicate(institute_id, dto.phone, dto.email);
+    const branch_id = foBranchOf(actor);
+    if (branch_id) await this.branchGate.assertWritable(branch_id);
+    const duplicate = await this.findDuplicate(institute_id, dto.phone, dto.email, actor?.platform ? branch_id : undefined);
     if (duplicate) {
       throw new ConflictException(
         `A visitor with this ${duplicate.phone === dto.phone ? 'phone number' : 'email'} already exists (visitor_id ${duplicate.visitor_id}). Update the existing record instead of creating a duplicate.`,
@@ -60,6 +71,7 @@ export class VisitorsService {
         photo_url: dto.photo_url,
         organization: dto.organization,
         created_by: actorId,
+        branch_id,
       },
     });
 
@@ -78,10 +90,13 @@ export class VisitorsService {
     instituteId: string,
     data: { full_name: string; phone?: string; email?: string; id_proof_type?: string; id_proof_number?: string; photo_url?: string; organization?: string },
     actorId?: string,
+    actor?: FoActor,
   ) {
     const institute_id = requireInstituteId(instituteId);
-    const existing = await this.findDuplicate(institute_id, data.phone, data.email);
+    const branch_id = foBranchOf(actor);
+    const existing = await this.findDuplicate(institute_id, data.phone, data.email, actor?.platform ? branch_id : undefined);
     if (existing) return existing;
+    if (branch_id) await this.branchGate.assertWritable(branch_id);
 
     return this.prisma.frontOfficeVisitor.create({
       data: {
@@ -94,15 +109,17 @@ export class VisitorsService {
         photo_url: data.photo_url,
         organization: data.organization,
         created_by: actorId,
+        branch_id,
       },
     });
   }
 
-  async findAll(instituteId: string, params: { search?: string; page?: number; limit?: number }, canViewSensitive: boolean, viewerId?: string) {
+  /** `actor` narrows the list to the caller's branches (a platform token); omitted for a module login (whole institute). */
+  async findAll(instituteId: string, params: { search?: string; page?: number; limit?: number }, canViewSensitive: boolean, viewerId?: string, actor?: FoActor) {
     const page = params.page && params.page > 0 ? params.page : 1;
     const limit = params.limit && params.limit > 0 ? Math.min(params.limit, 100) : 25;
 
-    const where: any = { institute_id: requireInstituteId(instituteId) };
+    const where: any = { AND: [{ institute_id: requireInstituteId(instituteId) }, foScopeOf(actor, 'FrontOfficeVisitor')] };
     if (params.search) {
       where.OR = [
         { full_name: { contains: params.search, mode: 'insensitive' } },
@@ -126,19 +143,20 @@ export class VisitorsService {
     return { data, pagination: { page, limit, total, totalPages: Math.ceil(total / limit) } };
   }
 
-  async findOne(instituteId: string, id: number, canViewSensitive: boolean, viewerId?: string) {
-    const visitor = await this.prisma.frontOfficeVisitor.findFirst({ where: { visitor_id: id, institute_id: requireInstituteId(instituteId) } });
+  async findOne(instituteId: string, id: number, canViewSensitive: boolean, viewerId?: string, actor?: FoActor) {
+    const visitor = await this.prisma.frontOfficeVisitor.findFirst({ where: { AND: [{ visitor_id: id, institute_id: requireInstituteId(instituteId) }, foScopeOf(actor, 'FrontOfficeVisitor')] } });
     if (!visitor) throw new NotFoundException(`Visitor #${id} not found`);
     return this.serialize(visitor, canViewSensitive, viewerId);
   }
 
-  async update(instituteId: string, id: number, dto: UpdateVisitorDto, actorId: string | undefined, canViewSensitive: boolean) {
+  async update(instituteId: string, id: number, dto: UpdateVisitorDto, actorId: string | undefined, canViewSensitive: boolean, actor?: FoActor) {
     const institute_id = requireInstituteId(instituteId);
-    const existing = await this.prisma.frontOfficeVisitor.findFirst({ where: { visitor_id: id, institute_id } });
+    const existing = await this.prisma.frontOfficeVisitor.findFirst({ where: { AND: [{ visitor_id: id, institute_id }, foScopeOf(actor, 'FrontOfficeVisitor')] } });
     if (!existing) throw new NotFoundException(`Visitor #${id} not found`);
+    if (existing.branch_id) await this.branchGate.assertWritable(existing.branch_id); // a closed branch is read-only
 
     if ((dto.phone && dto.phone !== existing.phone) || (dto.email && dto.email !== existing.email)) {
-      const duplicate = await this.findDuplicate(institute_id, dto.phone !== existing.phone ? dto.phone : undefined, dto.email !== existing.email ? dto.email : undefined);
+      const duplicate = await this.findDuplicate(institute_id, dto.phone !== existing.phone ? dto.phone : undefined, dto.email !== existing.email ? dto.email : undefined, actor?.platform ? existing.branch_id : undefined);
       if (duplicate && duplicate.visitor_id !== id) {
         throw new ConflictException(`Another visitor already uses this ${duplicate.phone === dto.phone ? 'phone number' : 'email'} (visitor_id ${duplicate.visitor_id})`);
       }
@@ -161,28 +179,28 @@ export class VisitorsService {
     return this.serialize(updated, canViewSensitive, actorId);
   }
 
-  async getVisits(instituteId: string, id: number) {
+  async getVisits(instituteId: string, id: number, actor?: FoActor) {
     const institute_id = requireInstituteId(instituteId);
-    await this.assertExists(institute_id, id);
+    await this.assertExists(institute_id, id, actor);
     return this.prisma.frontOfficeVisitorLog.findMany({
-      where: { visitor_id: id, institute_id },
+      where: { AND: [{ visitor_id: id, institute_id }, foScopeOf(actor, 'FrontOfficeVisitorLog')] },
       include: { host_employee: { select: { employee_id: true, name: true, department_id: true } }, appointment: true },
       orderBy: { check_in_time: 'desc' },
     });
   }
 
-  async getAppointmentHistory(instituteId: string, id: number) {
+  async getAppointmentHistory(instituteId: string, id: number, actor?: FoActor) {
     const institute_id = requireInstituteId(instituteId);
-    await this.assertExists(institute_id, id);
+    await this.assertExists(institute_id, id, actor);
     return this.prisma.frontOfficeAppointment.findMany({
-      where: { visitor_id: id, institute_id },
+      where: { AND: [{ visitor_id: id, institute_id }, foScopeOf(actor, 'FrontOfficeAppointment')] },
       include: { host_employee: { select: { employee_id: true, name: true } }, department: { select: { name: true } } },
       orderBy: { appointment_date: 'desc' },
     });
   }
 
-  private async assertExists(instituteId: string, id: number) {
-    const visitor = await this.prisma.frontOfficeVisitor.findFirst({ where: { visitor_id: id, institute_id: instituteId } });
+  private async assertExists(instituteId: string, id: number, actor?: FoActor) {
+    const visitor = await this.prisma.frontOfficeVisitor.findFirst({ where: { AND: [{ visitor_id: id, institute_id: instituteId }, foScopeOf(actor, 'FrontOfficeVisitor')] } });
     if (!visitor) throw new NotFoundException(`Visitor #${id} not found`);
     return visitor;
   }

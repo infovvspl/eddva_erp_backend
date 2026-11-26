@@ -17,7 +17,7 @@ describe('DisciplineService', () => {
   const db = {
     hostelDisciplineRecord: { create: jest.fn(), update: jest.fn() },
   };
-  const lookup = { resident: jest.fn(), gatePass: jest.fn() };
+  const lookup = { assertWritable: jest.fn(), resident: jest.fn(), gatePass: jest.fn() };
   const audit = { log: jest.fn() };
   const service = new DisciplineService(
     db as never,
@@ -132,7 +132,7 @@ describe('VisitorsService (sensitive ID handling)', () => {
       updateMany: jest.fn(),
     },
   };
-  const lookup = { resident: jest.fn() };
+  const lookup = { assertWritable: jest.fn(), resident: jest.fn() };
   const access = { hasPermission: jest.fn() };
   const audit = { log: jest.fn() };
   const service = new VisitorsService(
@@ -233,7 +233,7 @@ describe('Mess', () => {
       findMany: jest.fn(),
     },
   };
-  const lookup = { resident: jest.fn() };
+  const lookup = { assertWritable: jest.fn(), resident: jest.fn() };
   const audit = { log: jest.fn() };
   const attendance = new MessAttendanceService(
     db as never,

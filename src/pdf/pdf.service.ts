@@ -3,6 +3,15 @@ import * as puppeteer from 'puppeteer';
 import * as fs from 'fs';
 import * as path from 'path';
 
+/** B10: who issues the invoice (the institute). */
+export interface InvoiceIssuer {
+  name: string | null;
+  gstin: string | null;
+}
+
+const escapeHtml = (v: string): string =>
+  v.replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch] as string);
+
 @Injectable()
 export class PdfService implements OnModuleDestroy {
   private browser: puppeteer.Browser | null = null;
@@ -39,8 +48,13 @@ export class PdfService implements OnModuleDestroy {
     return '';
   }
 
-  async generateInvoicePdf(type: 'PURCHASE' | 'SALES', invoice: any): Promise<Buffer> {
+  /**
+   * B10: the letterhead is the INSTITUTE's (the issuer): its name, and its own GSTIN when it has one. Without a GSTIN no
+   * GSTIN line is printed (never a made-up or EDDVA one).
+   */
+  async generateInvoicePdf(type: 'PURCHASE' | 'SALES', invoice: any, issuer: InvoiceIssuer = { name: null, gstin: null }): Promise<Buffer> {
     const isPurchase = type === 'PURCHASE';
+    const issuerName = escapeHtml(issuer.name || 'Institute');
     const title = isPurchase ? 'PURCHASE INVOICE' : 'TAX INVOICE';
     const logoBase64 = this.getLogoBase64();
 
@@ -229,11 +243,11 @@ export class PdfService implements OnModuleDestroy {
           <div>
             ${
               logoBase64
-                ? `<img src="${logoBase64}" alt="EDDVA" style="height: 55px; width: auto; max-width: 220px; object-fit: contain; margin-bottom: 4px; display: block;" />`
-                : `<div class="brand-title">EDDVA</div>`
+                ? `<img src="${logoBase64}" alt="${issuerName}" style="height: 55px; width: auto; max-width: 220px; object-fit: contain; margin-bottom: 4px; display: block;" />`
+                : ''
             }
-            <div class="brand-subtitle">Corporate Office: Plot 101, Industrial Area, Phase II</div>
-            <div class="brand-subtitle">GSTIN: 27EDDVA0000A1Z9 • Email: billing@eddva.com</div>
+            <div class="brand-title" data-issuer-name>${issuerName}</div>
+            ${issuer.gstin ? `<div class="brand-subtitle" data-issuer-gstin>GSTIN: ${escapeHtml(issuer.gstin)}</div>` : ''}
           </div>
           <div>
             <div class="doc-title">${title}</div>
@@ -325,7 +339,7 @@ export class PdfService implements OnModuleDestroy {
           </div>
 
           <div class="signature">
-            <strong>For EDDVA</strong>
+            <strong>For ${issuerName}</strong>
             <div class="sig-line">Authorized Signatory</div>
           </div>
         </div>

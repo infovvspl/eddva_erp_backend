@@ -1,7 +1,7 @@
 import { HttpStatus, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
-import { HostelPlatformUser } from '../auth/hostel-auth.service';
+import { HoActor, HoWho, blockScope, bedScope, complaintScope, hoBranchOf, instituteOf, residentScope, roomScope, viaResident } from '../common/ho-actor';
 import { HostelAuditService } from '../common/hostel-audit.service';
 import { HostelLookupService } from '../common/hostel-lookup.service';
 import { HostelNumberingService } from '../common/hostel-numbering.service';
@@ -52,7 +52,7 @@ export class PaymentsService {
    * CHECK (amount_paid <= amount_due) as a backstop.
    */
   async record(
-    actor: HostelPlatformUser,
+    actor: HoActor,
     invoiceId: number,
     dto: RecordHostelPaymentDto,
   ) {
@@ -72,15 +72,15 @@ export class PaymentsService {
       );
     }
     const amount = new Prisma.Decimal(dto.amount_paid);
-    await this.lookup.invoice(actor.institute_id, invoiceId);
+    await this.lookup.assertWritable(await this.lookup.invoice(actor, invoiceId));
 
     const { payment, invoice, previousStatus } = await this.prisma.$transaction(
       async (tx) => {
-        const locked = await this.lookup.lockInvoice(
-          actor.institute_id,
+        const locked = await this.lookup.lockInvoice(actor,
           invoiceId,
           tx,
         );
+        await this.lookup.assertWritable(locked, tx);
         if (locked.cancelled_at) {
           throw new BusinessException(
             'INVOICE_CANCELLED',
@@ -108,7 +108,7 @@ export class PaymentsService {
             },
           );
         }
-        const receipt_no = await this.numbering.next('RECEIPT', tx);
+        const receipt_no = await this.numbering.next(actor.institute_id, 'RECEIPT', tx);
         const payment = await tx.hostelFeePayment.create({
           data: {
             institute_id: actor.institute_id,
@@ -163,6 +163,7 @@ export class PaymentsService {
 
     await this.autoPosting.postHostelFeeInvoice({
       instituteId: actor.institute_id,
+      branchId: await this.lookup.branchOf(invoice), // the voucher is filed in the resident's branch
       paymentId: payment.payment_id,
       invoiceId,
       paymentDate: payment.payment_date,
@@ -170,8 +171,7 @@ export class PaymentsService {
       userId: actor.eddva_user_id,
     });
 
-    const resident = await this.lookup.resident(
-      actor.institute_id,
+    const resident = await this.lookup.resident(actor,
       invoice.resident_id,
     );
     await this.notifications.notifyGuardian(
@@ -215,10 +215,12 @@ export class PaymentsService {
     return { data, pagination: buildMeta(total, page, limit) };
   }
 
-  findAll(instituteId: string, query: QueryHostelPaymentDto) {
+  findAll(who: HoWho, query: QueryHostelPaymentDto) {
+    const instituteId = instituteOf(who);
     const range = buildDateRange(query.from, query.to);
     return this.page(query, {
       institute_id: instituteId,
+      AND: [viaResident(who)],
       invoice_id: query.invoice_id,
       resident_id: query.resident_id,
       payment_mode: query.payment_mode,
@@ -245,26 +247,29 @@ export class PaymentsService {
   }
 
   async forInvoice(
-    instituteId: string,
+    who: HoWho,
     invoiceId: number,
     query: QueryHostelPaymentDto,
   ) {
-    await this.lookup.invoice(instituteId, invoiceId);
-    return this.findAll(instituteId, { ...query, invoice_id: invoiceId });
+    const instituteId = instituteOf(who);
+    await this.lookup.invoice(who, invoiceId);
+    return this.findAll(who, { ...query, invoice_id: invoiceId });
   }
 
   async forResident(
-    instituteId: string,
+    who: HoWho,
     residentId: number,
     query: QueryHostelPaymentDto,
   ) {
-    await this.lookup.resident(instituteId, residentId);
-    return this.findAll(instituteId, { ...query, resident_id: residentId });
+    const instituteId = instituteOf(who);
+    await this.lookup.resident(who, residentId);
+    return this.findAll(who, { ...query, resident_id: residentId });
   }
 
-  async findOne(instituteId: string, id: number) {
+  async findOne(who: HoWho, id: number) {
+    const instituteId = instituteOf(who);
     const payment = await this.prisma.hostelFeePayment.findFirst({
-      where: { payment_id: id, institute_id: instituteId },
+      where: { AND: [{ payment_id: id, institute_id: instituteId }, viaResident(who)] },
       include: PAYMENT_INCLUDE,
     });
     if (!payment) throw new NotFoundException(`Payment #${id} not found`);
@@ -272,8 +277,9 @@ export class PaymentsService {
   }
 
   /** Receipt for one payment, including the balance left on the invoice right after it. */
-  async receipt(instituteId: string, id: number) {
-    const payment = await this.findOne(instituteId, id);
+  async receipt(who: HoWho, id: number) {
+    const instituteId = instituteOf(who);
+    const payment = await this.findOne(who, id);
     const upToHere = await this.prisma.hostelFeePayment.aggregate({
       where: { invoice_id: payment.invoice_id, payment_id: { lte: id } },
       _sum: { amount_paid: true },

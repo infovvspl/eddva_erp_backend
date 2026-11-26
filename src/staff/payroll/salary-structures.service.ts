@@ -5,6 +5,9 @@ import { StaffAuditService } from '../common/staff-audit.service';
 import { STAFF_ENTITY } from '../common/staff-entities';
 import { StaffPlatformUser } from '../auth/staff-auth.service';
 import { CreateSalaryStructureDto } from './dto/create-salary-structure.dto';
+import { HrActor, staffScopeOf } from '../common/hr-actor';
+import { BranchWriteGate } from '../../platform-auth/branch-write-gate';
+import type { Where } from '../../platform-auth/scope-filter';
 
 /** One day before the given date, at UTC midnight. */
 function dayBefore(date: Date): Date {
@@ -18,6 +21,7 @@ export class SalaryStructuresService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: StaffAuditService,
+    private readonly branchGate: BranchWriteGate,
   ) {}
 
   /**
@@ -26,12 +30,13 @@ export class SalaryStructuresService {
    * the day before the new one starts, so a payroll run can always
    * reconstruct what was actually in force for any given month.
    */
-  async create(actor: StaffPlatformUser, dto: CreateSalaryStructureDto) {
+  async create(actor: HrActor, dto: CreateSalaryStructureDto) {
     const institute_id = requireInstituteId(actor.institute_id);
     const staff = await this.prisma.staffMember.findFirst({
-      where: { staff_id: dto.staff_id, institute_id },
+      where: { AND: [{ staff_id: dto.staff_id, institute_id }, staffScopeOf(actor)] },
     });
     if (!staff) throw new NotFoundException(`Staff member #${dto.staff_id} not found`);
+    if (staff.branch_id) await this.branchGate.assertWritable(staff.branch_id); // a closed branch is read-only
 
     const effective_from = new Date(dto.effective_from);
 
@@ -70,9 +75,10 @@ export class SalaryStructuresService {
     return created;
   }
 
-  async findForStaff(instituteId: string, staffId: number) {
+  /** `scope` is the caller's branch filter on the staff member; a staff member outside it is a 404. */
+  async findForStaff(instituteId: string, staffId: number, scope: Where = {}) {
     const institute_id = requireInstituteId(instituteId);
-    const staff = await this.prisma.staffMember.findFirst({ where: { staff_id: staffId, institute_id } });
+    const staff = await this.prisma.staffMember.findFirst({ where: { AND: [{ staff_id: staffId, institute_id }, scope] } });
     if (!staff) throw new NotFoundException(`Staff member #${staffId} not found`);
 
     return this.prisma.staffSalaryStructure.findMany({

@@ -24,6 +24,9 @@ import {
   RequirePermissions,
 } from '../auth/require-permissions.decorator';
 import { AdmissionUser } from '../auth/admission-user.decorator';
+import type { AdmActor } from '../common/adm-actor';
+import { PlatformOrLegacyGuard } from '../../platform-auth/platform-or-legacy.guard';
+import { RequirePlatformPermission } from '../../platform-auth/require-platform-permission';
 import type { AdmissionPlatformUser } from '../auth/admission-auth.service';
 import { EnquiriesService } from './enquiries.service';
 import {
@@ -40,58 +43,64 @@ import {
 @ApiTags('Admission / Enquiries & Leads')
 @ApiBearerAuth()
 @UseGuards(
-  AdmissionJwtGuard,
-  AdmissionInstituteAdminViewOnlyGuard,
-  AdmissionPermissionsGuard,
+  PlatformOrLegacyGuard(
+    AdmissionJwtGuard,
+    AdmissionInstituteAdminViewOnlyGuard,
+    AdmissionPermissionsGuard,
+  ),
 )
 @Controller('api/admission/enquiries')
 export class EnquiriesController {
   constructor(private readonly svc: EnquiriesService) {}
 
   @Post()
+  @RequirePlatformPermission('erp.admission.enquiry.manage', { scope: 'branch', branchFrom: { body: 'branch_id' }, anyBranch: true })
   @RequirePermission({ resource: 'enquiries', action: 'create' })
   @ApiOperation({ summary: 'Create an enquiry' })
   create(
-    @AdmissionUser() user: AdmissionPlatformUser,
+    @AdmissionUser() user: AdmActor,
     @Body() dto: CreateAdmissionEnquiryDto,
   ) {
     return this.svc.create(user, dto);
   }
 
   @Get()
+  @RequirePlatformPermission('erp.admission.enquiry.view', { scope: 'branch', anyBranch: true })
   @RequirePermission({ resource: 'enquiries', action: 'read' })
   @ApiOperation({
     summary:
       'List/search/filter/paginate enquiries (status, source, program, assignee, follow-up due, date range)',
   })
   findAll(
-    @AdmissionUser() user: AdmissionPlatformUser,
+    @AdmissionUser() user: AdmActor,
     @Query() query: QueryAdmissionEnquiryDto,
   ) {
-    return this.svc.findAll(user.institute_id, query);
+    return this.svc.findAll(user, query);
   }
 
   @Get(':id')
+  @RequirePlatformPermission('erp.admission.enquiry.view', { scope: 'branch', anyBranch: true })
   @RequirePermission({ resource: 'enquiries', action: 'read' })
   @ApiOperation({
     summary: 'Get an enquiry with follow-up history and linked application',
   })
   @ApiParam({ name: 'id', example: 1 })
   findOne(
-    @AdmissionUser() user: AdmissionPlatformUser,
+    @AdmissionUser() user: AdmActor,
     @Param('id', ParseIntPipe) id: number,
   ) {
-    return this.svc.findOne(user.institute_id, id);
+    return this.svc.findOne(user, id);
   }
 
   @Patch(':id')
+  @RequirePlatformPermission('erp.admission.enquiry.manage', { scope: 'branch', anyBranch: true })
   @RequirePermission({ resource: 'enquiries', action: 'update' })
   @ApiOperation({
     summary: 'Update enquiry details (not allowed once converted)',
   })
   @ApiParam({ name: 'id', example: 1 })
   update(
-    @AdmissionUser() user: AdmissionPlatformUser,
+    @AdmissionUser() user: AdmActor,
     @Param('id', ParseIntPipe) id: number,
     @Body() dto: UpdateAdmissionEnquiryDto,
   ) {
@@ -99,11 +108,12 @@ export class EnquiriesController {
   }
 
   @Post(':id/assign')
+  @RequirePlatformPermission('erp.admission.enquiry.assign', { scope: 'branch', anyBranch: true })
   @RequirePermission({ resource: 'enquiries', action: 'update' })
   @ApiOperation({ summary: 'Assign the enquiry to an admission officer' })
   @ApiParam({ name: 'id', example: 1 })
   assign(
-    @AdmissionUser() user: AdmissionPlatformUser,
+    @AdmissionUser() user: AdmActor,
     @Param('id', ParseIntPipe) id: number,
     @Body() dto: AssignEnquiryDto,
   ) {
@@ -111,6 +121,7 @@ export class EnquiriesController {
   }
 
   @Post(':id/status')
+  @RequirePlatformPermission('erp.admission.enquiry.manage', { scope: 'branch', anyBranch: true })
   @RequirePermission({ resource: 'enquiries', action: 'update' })
   @ApiOperation({
     summary:
@@ -118,7 +129,7 @@ export class EnquiriesController {
   })
   @ApiParam({ name: 'id', example: 1 })
   changeStatus(
-    @AdmissionUser() user: AdmissionPlatformUser,
+    @AdmissionUser() user: AdmActor,
     @Param('id', ParseIntPipe) id: number,
     @Body() dto: ChangeEnquiryStatusDto,
   ) {
@@ -126,13 +137,14 @@ export class EnquiriesController {
   }
 
   @Post(':id/followups')
+  @RequirePlatformPermission('erp.admission.enquiry.manage', { scope: 'branch', anyBranch: true })
   @RequirePermission({ resource: 'enquiries', action: 'followup' })
   @ApiOperation({
     summary: 'Log a follow-up (moves a new enquiry to contacted)',
   })
   @ApiParam({ name: 'id', example: 1 })
   addFollowup(
-    @AdmissionUser() user: AdmissionPlatformUser,
+    @AdmissionUser() user: AdmActor,
     @Param('id', ParseIntPipe) id: number,
     @Body() dto: CreateFollowupDto,
   ) {
@@ -140,23 +152,25 @@ export class EnquiriesController {
   }
 
   @Get(':id/followups')
+  @RequirePlatformPermission('erp.admission.enquiry.view', { scope: 'branch', anyBranch: true })
   @RequirePermission({ resource: 'enquiries', action: 'read' })
   @ApiOperation({ summary: 'Follow-up history for an enquiry' })
   @ApiParam({ name: 'id', example: 1 })
   listFollowups(
-    @AdmissionUser() user: AdmissionPlatformUser,
+    @AdmissionUser() user: AdmActor,
     @Param('id', ParseIntPipe) id: number,
   ) {
-    return this.svc.listFollowups(user.institute_id, id);
+    return this.svc.listFollowups(user, id);
   }
 
   @Patch(':id/followups/:followupId')
+  @RequirePlatformPermission('erp.admission.enquiry.manage', { scope: 'branch', anyBranch: true })
   @RequirePermission({ resource: 'enquiries', action: 'followup' })
   @ApiOperation({ summary: 'Edit a follow-up' })
   @ApiParam({ name: 'id', example: 1 })
   @ApiParam({ name: 'followupId', example: 1 })
   updateFollowup(
-    @AdmissionUser() user: AdmissionPlatformUser,
+    @AdmissionUser() user: AdmActor,
     @Param('id', ParseIntPipe) id: number,
     @Param('followupId', ParseIntPipe) followupId: number,
     @Body() dto: UpdateFollowupDto,
@@ -165,6 +179,7 @@ export class EnquiriesController {
   }
 
   @Post(':id/convert')
+  @RequirePlatformPermission('erp.admission.enquiry.convert', { scope: 'branch', anyBranch: true })
   @RequirePermissions(
     { resource: 'enquiries', action: 'convert' },
     { resource: 'applications', action: 'create' },
@@ -175,7 +190,7 @@ export class EnquiriesController {
   })
   @ApiParam({ name: 'id', example: 1 })
   convert(
-    @AdmissionUser() user: AdmissionPlatformUser,
+    @AdmissionUser() user: AdmActor,
     @Param('id', ParseIntPipe) id: number,
     @Body() dto: ConvertEnquiryDto,
   ) {
@@ -183,11 +198,12 @@ export class EnquiriesController {
   }
 
   @Delete(':id')
+  @RequirePlatformPermission('erp.admission.enquiry.manage', { scope: 'branch', anyBranch: true })
   @RequirePermission({ resource: 'enquiries', action: 'delete' })
   @ApiOperation({ summary: 'Soft-delete an unconverted enquiry' })
   @ApiParam({ name: 'id', example: 1 })
   remove(
-    @AdmissionUser() user: AdmissionPlatformUser,
+    @AdmissionUser() user: AdmActor,
     @Param('id', ParseIntPipe) id: number,
   ) {
     return this.svc.remove(user, id);

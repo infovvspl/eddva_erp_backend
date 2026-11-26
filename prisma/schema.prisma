@@ -127,6 +127,36 @@ model RolePermission {
   @@map("role_permissions")
 }
 
+/// One document-number counter per institute, series and financial year (fix/erp-document-numbering).
+/// series = the document kind (SP_SALES_INVOICE, HOSTEL_RECEIPT, ...); financial_year = "2026-27", or "ALL" for codes that
+/// never reset (customer, vendor, item). The first number of a series continues from the institute's own highest existing
+/// number of that kind and year. Replaces number_sequences, which was ONE counter shared by every institute.
+model InstituteDocumentSequence {
+  id             Int      @id @default(autoincrement())
+  institute_id   String
+  series         String
+  financial_year String
+  last_number    Int
+  created_at     DateTime @default(now())
+  updated_at     DateTime @updatedAt
+
+  @@unique([institute_id, series, financial_year], map: "institute_document_sequences_key")
+  @@map("institute_document_sequences")
+}
+
+/// Optional institute prefix for a yearly series, e.g. EDN -> "EDN/2026-27/0001". No row = the standard format.
+model InstituteDocumentFormat {
+  institute_id String
+  series       String
+  prefix       String
+  width        Int      @default(5)
+  updated_at   DateTime @updatedAt
+
+  @@id([institute_id, series])
+  @@map("institute_document_formats")
+}
+
+/// Superseded by InstituteDocumentSequence (one counter for ALL institutes). Kept, no longer written.
 model NumberSequence {
   id            String       @id @default(uuid())
   documentType  DocumentType
@@ -1336,6 +1366,7 @@ enum SportsRecordType {
 model FrontOfficeDepartment {
   department_id Int      @id @default(autoincrement())
   institute_id  String?
+  branch_id  String?
   name          String
   status        Status   @default(ACTIVE)
   created_at    DateTime @default(now())
@@ -1347,12 +1378,14 @@ model FrontOfficeDepartment {
 
   @@unique([institute_id, name])
   @@index([institute_id])
+  @@index([institute_id, branch_id])
   @@map("front_office_departments")
 }
 
 model FrontOfficeEmployee {
   employee_id   Int                   @id @default(autoincrement())
   institute_id  String?
+  branch_id  String?
   name          String
   department_id Int
   department    FrontOfficeDepartment @relation(fields: [department_id], references: [department_id])
@@ -1373,12 +1406,14 @@ model FrontOfficeEmployee {
   @@unique([institute_id, email])
   @@index([department_id])
   @@index([institute_id])
+  @@index([institute_id, branch_id])
   @@map("front_office_employees")
 }
 
 model FrontOfficeAvailabilitySlot {
   slot_id      Int                 @id @default(autoincrement())
   institute_id String?
+  branch_id String?
   employee_id  Int
   employee     FrontOfficeEmployee @relation(fields: [employee_id], references: [employee_id], onDelete: Cascade)
   date         DateTime            @db.Date
@@ -1389,12 +1424,14 @@ model FrontOfficeAvailabilitySlot {
 
   @@index([employee_id, date])
   @@index([institute_id])
+  @@index([institute_id, branch_id])
   @@map("front_office_availability_slots")
 }
 
 model FrontOfficeVisitor {
   visitor_id      Int      @id @default(autoincrement())
   institute_id    String?
+  branch_id    String?
   full_name       String
   phone           String?
   email           String?
@@ -1413,6 +1450,7 @@ model FrontOfficeVisitor {
   @@index([email])
   @@index([full_name])
   @@index([institute_id])
+  @@index([institute_id, branch_id])
   @@map("front_office_visitors")
 }
 
@@ -1424,6 +1462,7 @@ enum FrontOfficeVisitorLogStatus {
 model FrontOfficeVisitorLog {
   log_id             Int                         @id @default(autoincrement())
   institute_id       String?
+  branch_id       String?
   visitor_id         Int
   visitor            FrontOfficeVisitor          @relation(fields: [visitor_id], references: [visitor_id])
   visitor_type       FrontOfficeVisitorType?
@@ -1451,6 +1490,7 @@ model FrontOfficeVisitorLog {
   @@index([status])
   @@index([check_in_time])
   @@index([institute_id])
+  @@index([institute_id, branch_id])
   @@map("front_office_visitor_logs")
 }
 
@@ -1480,6 +1520,7 @@ enum FrontOfficeEnquiryStatus {
 model FrontOfficeEnquiry {
   enquiry_id    Int                      @id @default(autoincrement())
   institute_id  String?
+  branch_id  String?
   enquirer_name String
   phone         String?
   email         String?
@@ -1500,12 +1541,14 @@ model FrontOfficeEnquiry {
   @@index([status, created_at])
   @@index([assigned_to, status])
   @@index([institute_id])
+  @@index([institute_id, branch_id])
   @@map("front_office_enquiries")
 }
 
 model FrontOfficeEnquiryFollowup {
   followup_id        Int                @id @default(autoincrement())
   institute_id       String?
+  branch_id       String?
   enquiry_id         Int
   enquiry            FrontOfficeEnquiry @relation(fields: [enquiry_id], references: [enquiry_id], onDelete: Cascade)
   notes              String
@@ -1517,6 +1560,7 @@ model FrontOfficeEnquiryFollowup {
   @@index([enquiry_id])
   @@index([next_followup_date])
   @@index([institute_id])
+  @@index([institute_id, branch_id])
   @@map("front_office_enquiry_followups")
 }
 
@@ -1531,6 +1575,7 @@ enum FrontOfficeAppointmentStatus {
 model FrontOfficeAppointment {
   appointment_id   Int                          @id @default(autoincrement())
   institute_id     String?
+  branch_id     String?
   visitor_id       Int?
   visitor          FrontOfficeVisitor?          @relation(fields: [visitor_id], references: [visitor_id])
   visitor_name     String
@@ -1555,6 +1600,7 @@ model FrontOfficeAppointment {
   @@index([visitor_id])
   @@index([department_id])
   @@index([institute_id])
+  @@index([institute_id, branch_id])
   @@map("front_office_appointments")
 }
 
@@ -1575,6 +1621,7 @@ enum FrontOfficeComplaintStatus {
 model FrontOfficeComplaint {
   complaint_id     Int                          @id @default(autoincrement())
   institute_id     String?
+  branch_id     String?
   complainant_name String
   phone            String?
   email            String?
@@ -1597,12 +1644,14 @@ model FrontOfficeComplaint {
   @@index([assigned_to, status])
   @@index([priority])
   @@index([institute_id])
+  @@index([institute_id, branch_id])
   @@map("front_office_complaints")
 }
 
 model FrontOfficeComplaintUpdate {
   update_id     Int                  @id @default(autoincrement())
   institute_id  String?
+  branch_id  String?
   complaint_id  Int
   complaint     FrontOfficeComplaint @relation(fields: [complaint_id], references: [complaint_id], onDelete: Cascade)
   notes         String
@@ -1612,6 +1661,7 @@ model FrontOfficeComplaintUpdate {
 
   @@index([complaint_id])
   @@index([institute_id])
+  @@index([institute_id, branch_id])
   @@map("front_office_complaint_updates")
 }
 
@@ -1624,6 +1674,7 @@ enum FrontOfficeAttachmentEntityType {
 model FrontOfficeAttachment {
   attachment_id Int                             @id @default(autoincrement())
   institute_id  String?
+  branch_id  String?
   entity_type   FrontOfficeAttachmentEntityType
   entity_id     Int
   file_name     String
@@ -1635,6 +1686,7 @@ model FrontOfficeAttachment {
 
   @@index([entity_type, entity_id])
   @@index([institute_id])
+  @@index([institute_id, branch_id])
   @@map("front_office_attachments")
 }
 
@@ -1660,6 +1712,7 @@ enum FrontOfficeNotificationStatus {
 model FrontOfficeNotification {
   notification_id       Int                               @id @default(autoincrement())
   institute_id          String?
+  branch_id          String?
   entity_type           FrontOfficeNotificationEntityType
   entity_id             Int
   event_type            String
@@ -1674,6 +1727,7 @@ model FrontOfficeNotification {
   @@index([entity_type, entity_id])
   @@index([recipient_employee_id])
   @@index([institute_id])
+  @@index([institute_id, branch_id])
   @@map("front_office_notifications")
 }
 
@@ -1685,6 +1739,7 @@ model FrontOfficeNotification {
 model FrontOfficeDynamicRole {
   role_id      Int      @id @default(autoincrement())
   institute_id String
+  branch_id String?
   name         String
   description  String?
   permissions  Json     @default("[]")
@@ -1694,12 +1749,14 @@ model FrontOfficeDynamicRole {
   user_roles FrontOfficeUserDynamicRole[]
 
   @@unique([institute_id, name])
+  @@index([institute_id, branch_id])
   @@map("front_office_dynamic_roles")
 }
 
 model FrontOfficeUserDynamicRole {
   id            Int                    @id @default(autoincrement())
   institute_id  String
+  branch_id  String?
   eddva_user_id String
   user_name     String
   user_email    String?
@@ -1712,12 +1769,14 @@ model FrontOfficeUserDynamicRole {
 
   @@unique([institute_id, eddva_user_id])
   @@unique([institute_id, username])
+  @@index([institute_id, branch_id])
   @@map("front_office_user_dynamic_roles")
 }
 
 model FrontOfficeSsoSession {
   session_id    Int      @id @default(autoincrement())
   institute_id  String
+  branch_id  String?
   eddva_user_id String
   user_name     String
   user_email    String?
@@ -1725,6 +1784,8 @@ model FrontOfficeSsoSession {
   token_hash    String   @unique
   expires_at    DateTime
   created_at    DateTime @default(now())
+
+  @@index([institute_id, branch_id])
 
   @@map("front_office_sso_sessions")
 }
@@ -2293,6 +2354,8 @@ model InventoryPermission {
 model TransportVehicle {
   vehicle_id          Int      @id @default(autoincrement())
   institute_id        String
+  /// The branch this belongs to; NULL = the whole institute (every record from before branch-wise transport).
+  branch_id String?
   registration_number String
   capacity            Int      @default(40)
   model               String?
@@ -2308,12 +2371,15 @@ model TransportVehicle {
   maintenance       TransportVehicleMaintenance[]
 
   @@unique([institute_id, registration_number])
+  @@index([institute_id, branch_id])
   @@map("transport_vehicles")
 }
 
 model TransportRoute {
   route_id       Int      @id @default(autoincrement())
   institute_id   String
+  /// The branch this belongs to; NULL = the whole institute (every record from before branch-wise transport).
+  branch_id String?
   name           String
   start_location String
   end_location   String
@@ -2325,6 +2391,7 @@ model TransportRoute {
   allocations         TransportPassengerRouteAllocation[]
   fee_plans           TransportFeePlan[]
 
+  @@index([institute_id, branch_id])
   @@map("transport_routes")
 }
 
@@ -2386,6 +2453,8 @@ enum TransportPassengerStatus {
 model TransportPassenger {
   passenger_id    Int                      @id @default(autoincrement())
   institute_id    String
+  /// The branch this belongs to; NULL = the whole institute (every record from before branch-wise transport).
+  branch_id String?
   external_ref_id String?
   name            String
   phone           String?
@@ -2398,6 +2467,7 @@ model TransportPassenger {
   subscriptions TransportPassengerFeeSubscription[]
 
   @@index([institute_id])
+  @@index([institute_id, branch_id])
   @@map("transport_passengers")
 }
 
@@ -2437,6 +2507,8 @@ enum TransportDriverStatus {
 model TransportDriver {
   driver_id      Int                   @id @default(autoincrement())
   institute_id   String
+  /// The branch this belongs to; NULL = the whole institute (every record from before branch-wise transport).
+  branch_id String?
   name           String
   phone          String
   license_number String
@@ -2453,6 +2525,7 @@ model TransportDriver {
   route_assignments TransportRouteVehicleAssignment[]
 
   @@index([institute_id])
+  @@index([institute_id, branch_id])
   @@map("transport_drivers")
 }
 
@@ -2812,6 +2885,8 @@ model VoucherNumberSequence {
 model Voucher {
   id                String        @id @default(uuid())
   instituteId       String?
+  /// The branch this voucher belongs to; NULL = the whole institute (every voucher from before branch-wise books).
+  branchId          String?
   voucherNumber     String
   voucherTypeId     String
   voucherType       VoucherType   @relation(fields: [voucherTypeId], references: [id])
@@ -2844,6 +2919,7 @@ model Voucher {
   @@unique([sourceModule, sourceReferenceId])
   @@index([fyId, status])
   @@index([instituteId, voucherDate])
+  @@index([instituteId, branchId])
   @@map("vouchers")
 }
 
@@ -3867,6 +3943,7 @@ enum AdmissionNotificationStatus {
 model AdmissionAcademicSession {
   session_id   Int                    @id @default(autoincrement())
   institute_id String
+  branch_id String?
   name         String
   start_date   DateTime               @db.Date
   end_date     DateTime               @db.Date
@@ -3883,12 +3960,14 @@ model AdmissionAcademicSession {
 
   @@index([institute_id, status])
   @@index([institute_id, name])
+  @@index([institute_id, branch_id])
   @@map("admission_academic_sessions")
 }
 
 model AdmissionProgram {
   program_id           Int       @id @default(autoincrement())
   institute_id         String
+  branch_id         String?
   name                 String
   level                String
   total_seats          Int       @default(0)
@@ -3905,6 +3984,7 @@ model AdmissionProgram {
   fee_structures AdmissionFeeStructure[]
 
   @@index([institute_id, name])
+  @@index([institute_id, branch_id])
   @@map("admission_programs")
 }
 
@@ -3912,6 +3992,7 @@ model AdmissionProgram {
 model AdmissionApplicant {
   applicant_id     Int              @id @default(autoincrement())
   institute_id     String
+  branch_id     String?
   name             String
   dob              DateTime?        @db.Date
   gender           AdmissionGender?
@@ -3931,12 +4012,14 @@ model AdmissionApplicant {
   @@index([institute_id, phone])
   @@index([institute_id, email])
   @@index([institute_id, name])
+  @@index([institute_id, branch_id])
   @@map("admission_applicants")
 }
 
 model AdmissionEnquiry {
   enquiry_id   Int                    @id @default(autoincrement())
   institute_id String
+  branch_id String?
   name         String
   phone        String
   email        String?
@@ -3957,6 +4040,7 @@ model AdmissionEnquiry {
   @@index([institute_id, assigned_to, status])
   @@index([institute_id, program_id])
   @@index([institute_id, created_at])
+  @@index([institute_id, branch_id])
   @@map("admission_enquiries")
 }
 
@@ -3979,6 +4063,7 @@ model AdmissionEnquiryFollowup {
 model AdmissionApplication {
   application_id     Int                        @id @default(autoincrement())
   institute_id       String
+  branch_id       String?
   applicant_id       Int
   applicant          AdmissionApplicant         @relation(fields: [applicant_id], references: [applicant_id])
   session_id         Int
@@ -4009,6 +4094,7 @@ model AdmissionApplication {
   @@index([institute_id, status])
   @@index([institute_id, application_date])
   @@index([applicant_id])
+  @@index([institute_id, branch_id])
   @@map("admission_applications")
 }
 
@@ -4055,6 +4141,7 @@ model AdmissionApplicationFeePayment {
 model AdmissionEntranceTest {
   test_id      Int                      @id @default(autoincrement())
   institute_id String
+  branch_id String?
   name         String
   session_id   Int
   session      AdmissionAcademicSession @relation(fields: [session_id], references: [session_id])
@@ -4074,6 +4161,7 @@ model AdmissionEntranceTest {
 
   @@index([institute_id, session_id, program_id])
   @@index([institute_id, test_date])
+  @@index([institute_id, branch_id])
   @@map("admission_entrance_tests")
 }
 
@@ -4161,6 +4249,7 @@ model AdmissionInterviewEvaluation {
 model AdmissionMeritList {
   merit_list_id        Int                      @id @default(autoincrement())
   institute_id         String
+  branch_id         String?
   name                 String?
   session_id           Int
   session              AdmissionAcademicSession @relation(fields: [session_id], references: [session_id])
@@ -4177,6 +4266,7 @@ model AdmissionMeritList {
   entries AdmissionMeritListEntry[]
 
   @@index([institute_id, session_id, program_id])
+  @@index([institute_id, branch_id])
   @@map("admission_merit_lists")
 }
 
@@ -4218,6 +4308,7 @@ model AdmissionOffer {
 model AdmissionFeeStructure {
   fee_structure_id Int                      @id @default(autoincrement())
   institute_id     String
+  branch_id     String?
   program_id       Int
   program          AdmissionProgram         @relation(fields: [program_id], references: [program_id])
   session_id       Int
@@ -4230,6 +4321,7 @@ model AdmissionFeeStructure {
 
   @@unique([program_id, session_id])
   @@index([institute_id])
+  @@index([institute_id, branch_id])
   @@map("admission_fee_structures")
 }
 
@@ -4281,6 +4373,7 @@ model AdmissionConfirmation {
 model AdmissionNotification {
   notification_id Int                          @id @default(autoincrement())
   institute_id    String
+  branch_id    String?
   entity_type     String
   entity_id       Int
   event_type      String
@@ -4293,12 +4386,14 @@ model AdmissionNotification {
 
   @@index([institute_id, event_type])
   @@index([entity_type, entity_id])
+  @@index([institute_id, branch_id])
   @@map("admission_notifications")
 }
 
 model AdmissionDynamicRole {
   role_id      Int      @id @default(autoincrement())
   institute_id String
+  branch_id String?
   name         String
   description  String?
   permissions  Json     @default("[]")
@@ -4308,12 +4403,14 @@ model AdmissionDynamicRole {
   user_roles AdmissionUserDynamicRole[]
 
   @@unique([institute_id, name])
+  @@index([institute_id, branch_id])
   @@map("admission_dynamic_roles")
 }
 
 model AdmissionUserDynamicRole {
   id            Int                  @id @default(autoincrement())
   institute_id  String
+  branch_id  String?
   eddva_user_id String
   user_name     String
   user_email    String?
@@ -4326,12 +4423,14 @@ model AdmissionUserDynamicRole {
 
   @@unique([institute_id, eddva_user_id])
   @@unique([institute_id, username])
+  @@index([institute_id, branch_id])
   @@map("admission_user_dynamic_roles")
 }
 
 model AdmissionSsoSession {
   session_id    Int      @id @default(autoincrement())
   institute_id  String
+  branch_id  String?
   eddva_user_id String
   user_name     String
   user_email    String?
@@ -4339,6 +4438,8 @@ model AdmissionSsoSession {
   token_hash    String   @unique // sha256 of the issued token — the token itself is never stored
   expires_at    DateTime
   created_at    DateTime @default(now())
+
+  @@index([institute_id, branch_id])
 
   @@map("admission_sso_sessions")
 }
@@ -4560,6 +4661,8 @@ enum HostelNotificationStatus {
 model HostelBlock {
   block_id       Int              @id @default(autoincrement())
   institute_id   String
+  /// The branch this belongs to; NULL = the whole institute (every record from before branch-wise hostel).
+  branch_id String?
   name           String
   gender_type    HostelGenderType
   total_floors   Int              @default(1)
@@ -4576,6 +4679,7 @@ model HostelBlock {
 
   @@index([institute_id, is_active])
   @@index([institute_id, gender_type])
+  @@index([institute_id, branch_id])
   @@map("hostel_blocks")
 }
 
@@ -4631,6 +4735,8 @@ model HostelBed {
 model HostelResident {
   resident_id    Int                  @id @default(autoincrement())
   institute_id   String
+  /// The branch this belongs to; NULL = the whole institute (every record from before branch-wise hostel).
+  branch_id String?
   student_ref    String
   admission_no   String?
   student_name   String
@@ -4662,6 +4768,7 @@ model HostelResident {
   @@unique([institute_id, admission_no])
   @@index([institute_id, status])
   @@index([institute_id, student_name])
+  @@index([institute_id, branch_id])
   @@map("hostel_residents")
 }
 
@@ -4843,6 +4950,8 @@ model HostelMessAttendance {
 model HostelComplaint {
   complaint_id     Int                     @id @default(autoincrement())
   institute_id     String
+  /// The branch this belongs to; NULL = the whole institute (every record from before branch-wise hostel).
+  branch_id String?
   resident_id      Int?
   resident         HostelResident?         @relation(fields: [resident_id], references: [resident_id], onDelete: Restrict)
   room_id          Int?
@@ -4866,6 +4975,7 @@ model HostelComplaint {
   @@index([institute_id, status, priority])
   @@index([assigned_to, status])
   @@index([room_id])
+  @@index([institute_id, branch_id])
   @@map("hostel_complaints")
 }
 
@@ -5854,6 +5964,10 @@ model StaffMember {
   lms_sync_error      String?
   lms_last_attempt_at DateTime?
 
+  /// The staff member's (main) branch, as an ERP `branches.id`. NULL = the whole institute (every row from before branches).
+  /// Leave, salary and payslips take their branch from their staff member, so there is one source of truth.
+  branch_id String?
+
   leave_balances     LeaveBalance[]
   leave_applications LeaveApplication[]
   salary_structures  StaffSalaryStructure[]
@@ -5864,6 +5978,7 @@ model StaffMember {
   @@index([institute_id, department_id])
   @@index([institute_id, status])
   @@index([institute_id, full_name])
+  @@index([institute_id, branch_id])
   @@map("staff_members")
 }
 
@@ -6184,12 +6299,15 @@ model FeeStudent {
   guardian_name    String?
   guardian_contact String?
   status           FeeStudentStatus @default(active)
+  /// The ERP branch (erp_branches.id) this student belongs to; NULL = the whole institute (every row from before branch-wise fees).
+  branch_id        String?
   created_at       DateTime         @default(now())
   updated_at       DateTime         @updatedAt
 
   payments FeePayment[]
 
   @@index([institute_id, class_id])
+  @@index([institute_id, branch_id])
   @@map("fee_students")
 }
 
@@ -6233,11 +6351,14 @@ model FeePayment {
   transaction_ref String?
   receipt_number  String
   recorded_by     String?
+  /// The branch of the student when the payment was recorded (never changes afterwards); NULL = the whole institute.
+  branch_id       String?
   created_at      DateTime       @default(now())
 
   @@unique([institute_id, receipt_number])
   @@index([institute_id, student_id])
   @@index([institute_id, structure_id])
+  @@index([institute_id, branch_id])
   @@map("fee_payments_classwise")
 }
 
@@ -6271,4 +6392,87 @@ model FeeNotification {
 
   @@index([institute_id, event_type])
   @@map("fee_notifications")
+}
+
+// ─── Tenancy (WP3a): the ERP's own registry of institutes and branches ─────────────────────────
+// ErpTenant has its OWN id. A school that exists today has an institute_id and no platform tenant; a tenant that
+// arrives from eddva-platform also carries platform_tenant_id. Linking a school to the platform later is one column
+// update, nothing else is rewritten. institute_id is the same string every other table already uses.
+
+enum ErpTenantEdition {
+  SCHOOL
+  COACHING
+}
+
+enum ErpTenantStatus {
+  ACTIVE
+  TRIAL
+  SUSPENDED
+}
+
+enum ErpTenantSource {
+  BACKFILL
+  PLATFORM
+  MANUAL
+}
+
+enum ErpBranchStatus {
+  ACTIVE
+  CLOSED
+}
+
+model ErpTenant {
+  id                 String           @id @default(uuid())
+  institute_id       String           @unique
+  platform_tenant_id String?          @unique
+  slug               String?          @unique
+  name               String
+  edition            ErpTenantEdition @default(SCHOOL)
+  status             ErpTenantStatus  @default(ACTIVE)
+  source             ErpTenantSource
+  created_at         DateTime         @default(now())
+  updated_at         DateTime         @updatedAt
+  /// The platform's ENABLED erp.* modules for this tenant (synced copy, the platform is the master). NULL = never synced.
+  enabled_modules    Json?
+  modules_synced_at  DateTime?
+  /// B10: the platform's institute code (2-6 capitals/digits; never changes once set) and GSTIN. NULL = not sent.
+  code               String?
+  gstin              String?
+
+  branches ErpBranch[]
+
+  @@map("erp_tenants")
+}
+
+// Branches are never deleted (other systems keep their ids): closing sets status CLOSED and closed_at.
+model ErpBranch {
+  id                 String          @id @default(uuid())
+  tenant_id          String
+  tenant             ErpTenant       @relation(fields: [tenant_id], references: [id], onDelete: Restrict)
+  platform_branch_id String?         @unique
+  name               String
+  code               String
+  status             ErpBranchStatus @default(ACTIVE)
+  closed_at          DateTime?
+  created_at         DateTime        @default(now())
+  updated_at         DateTime        @updatedAt
+
+  @@unique([tenant_id, code])
+  @@index([tenant_id])
+  @@map("erp_branches")
+}
+
+/// Owner decision 23 Nov 2026: one-time set-password links (the owner invite of a new institute). Only the SHA-256 of a
+/// token is stored. No foreign key (add-only; users are never touched by this table).
+model ErpPasswordToken {
+  id         String    @id @default(uuid())
+  token_hash String    @unique
+  user_id    String
+  purpose    String
+  expires_at DateTime
+  used_at    DateTime?
+  created_at DateTime  @default(now())
+
+  @@index([user_id])
+  @@map("erp_password_tokens")
 }

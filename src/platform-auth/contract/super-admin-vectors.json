@@ -1,0 +1,178 @@
+{
+  "description": "Super Admin token vectors. aud is replaced by the aud of the service under test unless the case sets it; __OTHER_ADMIN_SERVICE__ means any admin audience that is not the service's own; __relative gives seconds to add to now for iat and exp.",
+  "cases": [
+    {
+      "name": "valid token on an admin route",
+      "claims": {},
+      "signedWith": "super_admin_key",
+      "presentedAt": "admin_route",
+      "expect": "accept"
+    },
+    {
+      "name": "valid token on a normal route",
+      "claims": {},
+      "signedWith": "super_admin_key",
+      "presentedAt": "normal_route",
+      "expect": "reject",
+      "reason": "a version 2 token is never accepted outside the admin endpoints"
+    },
+    {
+      "name": "aud is bff",
+      "claims": {
+        "aud": "bff"
+      },
+      "signedWith": "super_admin_key",
+      "presentedAt": "admin_route",
+      "expect": "reject",
+      "reason": "bff and ai are never valid audiences"
+    },
+    {
+      "name": "aud is ai",
+      "claims": {
+        "aud": "ai"
+      },
+      "signedWith": "super_admin_key",
+      "presentedAt": "admin_route",
+      "expect": "reject",
+      "reason": "bff and ai are never valid audiences"
+    },
+    {
+      "name": "aud of another admin service",
+      "claims": {
+        "aud": "__OTHER_ADMIN_SERVICE__"
+      },
+      "signedWith": "super_admin_key",
+      "presentedAt": "admin_route",
+      "expect": "reject",
+      "reason": "a service rejects a token whose aud is not its own"
+    },
+    {
+      "name": "kind missing",
+      "claims": {
+        "kind": null
+      },
+      "signedWith": "super_admin_key",
+      "presentedAt": "admin_route",
+      "expect": "reject"
+    },
+    {
+      "name": "kind is something else",
+      "claims": {
+        "kind": "user"
+      },
+      "signedWith": "super_admin_key",
+      "presentedAt": "admin_route",
+      "expect": "reject"
+    },
+    {
+      "name": "only one factor (password)",
+      "claims": {
+        "amr": [
+          "pwd"
+        ]
+      },
+      "signedWith": "super_admin_key",
+      "presentedAt": "admin_route",
+      "expect": "reject",
+      "reason": "both factors are always required"
+    },
+    {
+      "name": "sub without the platform: prefix",
+      "claims": {
+        "sub": "lms_coaching:6f1c2d0e-3b7a-4c58-9e21-5a4d7b8c9f10"
+      },
+      "signedWith": "super_admin_key",
+      "presentedAt": "admin_route",
+      "expect": "reject"
+    },
+    {
+      "name": "tenant claim present",
+      "claims": {
+        "tid": "6f1c2d0e-3b7a-4c58-9e21-5a4d7b8c9f10"
+      },
+      "signedWith": "super_admin_key",
+      "presentedAt": "admin_route",
+      "expect": "reject",
+      "reason": "a Super Admin token has no tenant"
+    },
+    {
+      "name": "session id missing",
+      "claims": {
+        "sid": null
+      },
+      "signedWith": "super_admin_key",
+      "presentedAt": "admin_route",
+      "expect": "reject"
+    },
+    {
+      "name": "expired",
+      "claims": {
+        "__relative": {
+          "iat": -1800,
+          "exp": -900
+        }
+      },
+      "signedWith": "super_admin_key",
+      "presentedAt": "admin_route",
+      "expect": "reject"
+    },
+    {
+      "name": "lifetime longer than 15 minutes",
+      "claims": {
+        "__relative": {
+          "exp": 3600
+        }
+      },
+      "signedWith": "super_admin_key",
+      "presentedAt": "admin_route",
+      "expect": "reject"
+    },
+    {
+      "name": "ver 1 token shape presented as admin",
+      "claims": {
+        "ver": 1,
+        "kind": null,
+        "sid": null,
+        "amr": null,
+        "sub": "lms_coaching:6f1c2d0e-3b7a-4c58-9e21-5a4d7b8c9f10"
+      },
+      "signedWith": "user_key",
+      "presentedAt": "admin_route",
+      "expect": "reject",
+      "reason": "a user token is never an admin token"
+    },
+    {
+      "name": "signed with the user key (not a Super Admin key)",
+      "claims": {},
+      "signedWith": "user_key",
+      "presentedAt": "admin_route",
+      "expect": "reject",
+      "reason": "admin verifiers trust only Super Admin keys"
+    },
+    {
+      "name": "signed with an unknown key id",
+      "claims": {},
+      "signedWith": "unknown_key",
+      "presentedAt": "admin_route",
+      "expect": "reject"
+    },
+    {
+      "name": "signature tampered",
+      "claims": {},
+      "signedWith": "tampered",
+      "presentedAt": "admin_route",
+      "expect": "reject"
+    },
+    {
+      "name": "alg none",
+      "claims": {},
+      "signedWith": "super_admin_key",
+      "presentedAt": "admin_route",
+      "expect": "reject",
+      "reason": "only RS256 is accepted",
+      "header": {
+        "alg": "none"
+      }
+    }
+  ]
+}

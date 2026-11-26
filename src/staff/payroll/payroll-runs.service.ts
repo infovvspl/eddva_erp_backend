@@ -8,6 +8,7 @@ import { StaffPlatformUser } from '../auth/staff-auth.service';
 import { AutoPostingService } from '../../accounts/auto-posting/auto-posting.service';
 import { StaffNotificationService } from '../notifications/staff-notification.service';
 import { GeneratePayrollRunDto } from './dto/generate-payroll-run.dto';
+import type { Where } from '../../platform-auth/scope-filter';
 
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
@@ -179,11 +180,16 @@ export class PayrollRunsService {
     });
   }
 
-  async findOne(instituteId: string, id: number) {
+  /**
+   * `scope` narrows the PAYSLIPS shown to the caller's branch (through the staff member). The run itself is institute-wide.
+   * Finalise and pay call this without a scope on purpose: they act on the whole run (and need the institute-wide key).
+   */
+  async findOne(instituteId: string, id: number, scope: Where = {}) {
     const run = await this.prisma.payrollRun.findFirst({
       where: { run_id: id, institute_id: requireInstituteId(instituteId) },
       include: {
         payslips: {
+          where: scope,
           include: { staff: { select: { staff_id: true, full_name: true, staff_code: true, lms_user_id: true } } },
           orderBy: { staff_id: 'asc' },
         },

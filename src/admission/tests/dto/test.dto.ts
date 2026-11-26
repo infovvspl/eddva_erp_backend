@@ -23,6 +23,15 @@ import {
 } from '@prisma/client';
 
 export class CreateEntranceTestDto {
+  @ApiPropertyOptional({
+    description:
+      'Which branch this is for. Needed only when your role covers more than one branch; otherwise it is your branch.',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  branch_id?: string;
+
   @ApiProperty({ example: 'Grade 5 Entrance Test — Round 1' })
   @IsString()
   @IsNotEmpty()

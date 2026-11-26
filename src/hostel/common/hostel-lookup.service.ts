@@ -1,6 +1,8 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
+import { BranchWriteGate } from '../../platform-auth/branch-write-gate';
+import { HoWho, bedScope, blockScope, complaintScope, instituteOf, residentScope, roomScope, viaResident } from './ho-actor';
 
 /**
  * Institute-scoped existence checks shared by every Hostel service. Each
@@ -12,83 +14,90 @@ import { PrismaService } from '../../prisma/prisma.service';
  * surrounding transaction ends, serialising the operations that must not race
  * (allotments into one room, payments against one invoice, scans of one pass).
  * They MUST be called inside `$transaction`.
+ *
+ * Branch-wise: every lookup takes either an institute id (exactly as before: no branch filter) or the calling actor, in which case the
+ * record must also be inside the actor's branches (another branch's is reported as "not found"). `assertWritable` refuses a change to
+ * a record whose branch is closed.
  */
 @Injectable()
 export class HostelLookupService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly gate?: BranchWriteGate,
+  ) {}
 
   private db(tx?: Prisma.TransactionClient): Prisma.TransactionClient {
     return tx ?? this.prisma;
   }
 
-  async block(instituteId: string, id: number, tx?: Prisma.TransactionClient) {
+  async block(who: HoWho, id: number, tx?: Prisma.TransactionClient) {
     const row = await this.db(tx).hostelBlock.findFirst({
-      where: { block_id: id, institute_id: instituteId, deleted_at: null },
+      where: { AND: [{ block_id: id, institute_id: instituteOf(who), deleted_at: null }, blockScope(who)] },
     });
     if (!row) throw new NotFoundException(`Hostel block #${id} not found`);
     return row;
   }
 
-  async room(instituteId: string, id: number, tx?: Prisma.TransactionClient) {
+  async room(who: HoWho, id: number, tx?: Prisma.TransactionClient) {
     const row = await this.db(tx).hostelRoom.findFirst({
-      where: { room_id: id, institute_id: instituteId, deleted_at: null },
+      where: { AND: [{ room_id: id, institute_id: instituteOf(who), deleted_at: null }, roomScope(who)] },
       include: { block: true },
     });
     if (!row) throw new NotFoundException(`Room #${id} not found`);
     return row;
   }
 
-  async bed(instituteId: string, id: number, tx?: Prisma.TransactionClient) {
+  async bed(who: HoWho, id: number, tx?: Prisma.TransactionClient) {
     const row = await this.db(tx).hostelBed.findFirst({
-      where: { bed_id: id, institute_id: instituteId, deleted_at: null },
+      where: { AND: [{ bed_id: id, institute_id: instituteOf(who), deleted_at: null }, bedScope(who)] },
     });
     if (!row) throw new NotFoundException(`Bed #${id} not found`);
     return row;
   }
 
   async resident(
-    instituteId: string,
+    who: HoWho,
     id: number,
     tx?: Prisma.TransactionClient,
   ) {
     const row = await this.db(tx).hostelResident.findFirst({
-      where: { resident_id: id, institute_id: instituteId },
+      where: { AND: [{ resident_id: id, institute_id: instituteOf(who) }, residentScope(who)] },
     });
     if (!row) throw new NotFoundException(`Hostel resident #${id} not found`);
     return row;
   }
 
   async allotment(
-    instituteId: string,
+    who: HoWho,
     id: number,
     tx?: Prisma.TransactionClient,
   ) {
     const row = await this.db(tx).hostelRoomAllotment.findFirst({
-      where: { allotment_id: id, institute_id: instituteId },
+      where: { AND: [{ allotment_id: id, institute_id: instituteOf(who) }, viaResident(who)] },
     });
     if (!row) throw new NotFoundException(`Allotment #${id} not found`);
     return row;
   }
 
   async gatePass(
-    instituteId: string,
+    who: HoWho,
     id: number,
     tx?: Prisma.TransactionClient,
   ) {
     const row = await this.db(tx).hostelGatePass.findFirst({
-      where: { gate_pass_id: id, institute_id: instituteId },
+      where: { AND: [{ gate_pass_id: id, institute_id: instituteOf(who) }, viaResident(who)] },
     });
     if (!row) throw new NotFoundException(`Gate pass #${id} not found`);
     return row;
   }
 
   async complaint(
-    instituteId: string,
+    who: HoWho,
     id: number,
     tx?: Prisma.TransactionClient,
   ) {
     const row = await this.db(tx).hostelComplaint.findFirst({
-      where: { complaint_id: id, institute_id: instituteId },
+      where: { AND: [{ complaint_id: id, institute_id: instituteOf(who) }, complaintScope(who)] },
     });
     if (!row) throw new NotFoundException(`Complaint #${id} not found`);
     return row;
@@ -107,12 +116,12 @@ export class HostelLookupService {
   }
 
   async invoice(
-    instituteId: string,
+    who: HoWho,
     id: number,
     tx?: Prisma.TransactionClient,
   ) {
     const row = await this.db(tx).hostelFeeInvoice.findFirst({
-      where: { invoice_id: id, institute_id: instituteId },
+      where: { AND: [{ invoice_id: id, institute_id: instituteOf(who) }, viaResident(who)] },
     });
     if (!row) throw new NotFoundException(`Invoice #${id} not found`);
     return row;
@@ -161,10 +170,11 @@ export class HostelLookupService {
   }
 
   async lockResident(
-    instituteId: string,
+    who: HoWho,
     id: number,
     tx: Prisma.TransactionClient,
   ) {
+    const instituteId = instituteOf(who);
     const locked = await tx.$queryRaw<
       Array<{ resident_id: number }>
     >(Prisma.sql`
@@ -175,14 +185,15 @@ export class HostelLookupService {
     if (locked.length === 0) {
       throw new NotFoundException(`Hostel resident #${id} not found`);
     }
-    return this.resident(instituteId, id, tx);
+    return this.resident(who, id, tx);
   }
 
   async lockInvoice(
-    instituteId: string,
+    who: HoWho,
     id: number,
     tx: Prisma.TransactionClient,
   ) {
+    const instituteId = instituteOf(who);
     const locked = await tx.$queryRaw<Array<{ invoice_id: number }>>(Prisma.sql`
       SELECT invoice_id FROM hostel_fee_invoices
       WHERE invoice_id = ${id} AND institute_id = ${instituteId}
@@ -191,14 +202,15 @@ export class HostelLookupService {
     if (locked.length === 0) {
       throw new NotFoundException(`Invoice #${id} not found`);
     }
-    return this.invoice(instituteId, id, tx);
+    return this.invoice(who, id, tx);
   }
 
   async lockGatePass(
-    instituteId: string,
+    who: HoWho,
     id: number,
     tx: Prisma.TransactionClient,
   ) {
+    const instituteId = instituteOf(who);
     const locked = await tx.$queryRaw<
       Array<{ gate_pass_id: number }>
     >(Prisma.sql`
@@ -209,6 +221,33 @@ export class HostelLookupService {
     if (locked.length === 0) {
       throw new NotFoundException(`Gate pass #${id} not found`);
     }
-    return this.gatePass(instituteId, id, tx);
+    return this.gatePass(who, id, tx);
+  }
+
+  // ─── Closed branches ──────────────────────────────────────────────────────
+
+  /**
+   * The branch a hostel record belongs to: its own `branch_id` when its table has one (block, resident, complaint), else the branch of
+   * its resident, its room's block or its block. null = the whole institute.
+   */
+  async branchOf(row: Record<string, unknown>, tx?: Prisma.TransactionClient): Promise<string | null> {
+    if ('branch_id' in row) return (row.branch_id as string | null) ?? null;
+    const db = this.db(tx);
+    if (typeof row.resident_id === 'number') {
+      return (await db.hostelResident.findUnique({ where: { resident_id: row.resident_id }, select: { branch_id: true } }))?.branch_id ?? null;
+    }
+    if (typeof row.room_id === 'number') {
+      return (await db.hostelRoom.findUnique({ where: { room_id: row.room_id }, select: { block: { select: { branch_id: true } } } }))?.block.branch_id ?? null;
+    }
+    if (typeof row.block_id === 'number') {
+      return (await db.hostelBlock.findUnique({ where: { block_id: row.block_id }, select: { branch_id: true } }))?.branch_id ?? null;
+    }
+    return null;
+  }
+
+  /** A closed branch is read-only: refuse (422) a change to a record that belongs to one. Records with no branch pass. */
+  async assertWritable(row: Record<string, unknown>, tx?: Prisma.TransactionClient): Promise<void> {
+    const branch = await this.branchOf(row, tx);
+    if (branch) await this.gate?.assertWritable(branch);
   }
 }

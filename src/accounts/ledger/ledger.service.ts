@@ -2,9 +2,15 @@ import { BadRequestException, Injectable, NotFoundException } from '@nestjs/comm
 import { AccountNature, BalanceType } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AccountsPlatformUser } from '../auth/accounts-auth.service';
+import { AccActor, accScopeOf, includesOpeningBalances, voucherBranchSql } from '../common/acc-actor';
 
 function toSigned(amount: number, type: BalanceType): number {
   return type === BalanceType.DEBIT ? amount : -amount;
+}
+
+/** The account's own opening balance as a signed number, or 0 when the caller sees one branch (opening balances belong to the institute). */
+function openingOf(a: { openingBalance: unknown; openingBalanceType: BalanceType }, actor: AccActor): number {
+  return includesOpeningBalances(actor) ? toSigned(Number(a.openingBalance), a.openingBalanceType) : 0;
 }
 
 function fromSigned(signed: number): { amount: number; type: BalanceType } {
@@ -22,49 +28,55 @@ export class LedgerService {
   constructor(private readonly prisma: PrismaService) {}
 
   /** Sum of posted debit/credit movement per account, strictly before `beforeDate` (used as the opening carry-in for a report window). */
-  private async movementsBefore(beforeDate: Date, instituteId: string, accountIds?: string[]) {
+  private async movementsBefore(beforeDate: Date, actor: AccActor, accountIds?: string[]) {
+    const instituteId = actor.institute_id;
     if (!instituteId) throw new Error('instituteId is required for ledger movement queries');
+    const withAccounts = !!(accountIds && accountIds.length);
+    const branch = voucherBranchSql(actor, withAccounts ? 4 : 3);
     const rows = await this.prisma.$queryRawUnsafe<MovementRow[]>(
       `SELECT ve."accountId" as "accountId", COALESCE(SUM(ve."debitAmount"),0) as debit, COALESCE(SUM(ve."creditAmount"),0) as credit
        FROM voucher_entries ve
        INNER JOIN vouchers v ON v.id = ve."voucherId"
        WHERE v.status = 'POSTED' AND ve."voucherDate" < $1
        AND v."instituteId" = $2
-       ${accountIds && accountIds.length ? 'AND ve."accountId" = ANY($3)' : ''}
+       ${withAccounts ? 'AND ve."accountId" = ANY($3)' : ''}${branch.sql}
        GROUP BY ve."accountId"`,
-      ...[beforeDate, instituteId, ...(accountIds && accountIds.length ? [accountIds] : [])],
+      ...[beforeDate, instituteId, ...(withAccounts ? [accountIds] : []), ...branch.params],
     );
     return new Map(rows.map((r) => [r.accountId, { debit: Number(r.debit), credit: Number(r.credit) }]));
   }
 
   /** Sum of posted debit/credit movement per account within [from, to] inclusive. */
-  private async movementsBetween(from: Date, to: Date, instituteId: string, accountIds?: string[]) {
+  private async movementsBetween(from: Date, to: Date, actor: AccActor, accountIds?: string[]) {
+    const instituteId = actor.institute_id;
     if (!instituteId) throw new Error('instituteId is required for ledger movement queries');
+    const withAccounts = !!(accountIds && accountIds.length);
+    const branch = voucherBranchSql(actor, withAccounts ? 5 : 4);
     const rows = await this.prisma.$queryRawUnsafe<MovementRow[]>(
       `SELECT ve."accountId" as "accountId", COALESCE(SUM(ve."debitAmount"),0) as debit, COALESCE(SUM(ve."creditAmount"),0) as credit
        FROM voucher_entries ve
        INNER JOIN vouchers v ON v.id = ve."voucherId"
        WHERE v.status = 'POSTED' AND ve."voucherDate" BETWEEN $1 AND $2
        AND v."instituteId" = $3
-       ${accountIds && accountIds.length ? 'AND ve."accountId" = ANY($4)' : ''}
+       ${withAccounts ? 'AND ve."accountId" = ANY($4)' : ''}${branch.sql}
        GROUP BY ve."accountId"`,
-      ...[from, to, instituteId, ...(accountIds && accountIds.length ? [accountIds] : [])],
+      ...[from, to, instituteId, ...(withAccounts ? [accountIds] : []), ...branch.params],
     );
     return new Map(rows.map((r) => [r.accountId, { debit: Number(r.debit), credit: Number(r.credit) }]));
   }
 
-  async generalLedger(accountId: string, from: Date, to: Date, actor: AccountsPlatformUser) {
+  async generalLedger(accountId: string, from: Date, to: Date, actor: AccActor) {
     const instituteId = actor.institute_id;
     const account = await this.prisma.ledgerAccount.findFirst({ where: { id: accountId, instituteId } });
     if (!account) throw new NotFoundException(`Ledger account ${accountId} not found`);
 
-    const before = await this.movementsBefore(from, instituteId, [accountId]);
+    const before = await this.movementsBefore(from, actor, [accountId]);
     const priorMovement = before.get(accountId) ?? { debit: 0, credit: 0 };
-    let runningSigned = toSigned(Number(account.openingBalance), account.openingBalanceType) + priorMovement.debit - priorMovement.credit;
+    let runningSigned = openingOf(account, actor) + priorMovement.debit - priorMovement.credit;
     const openingBalance = fromSigned(runningSigned);
 
     const entries = await this.prisma.voucherEntry.findMany({
-      where: { accountId, voucherDate: { gte: from, lte: to }, voucher: { status: 'POSTED' } },
+      where: { accountId, voucherDate: { gte: from, lte: to }, voucher: { status: 'POSTED', AND: [accScopeOf(actor, 'Voucher')] } },
       include: { voucher: { select: { voucherNumber: true, voucherDate: true, narration: true, voucherType: { select: { name: true, code: true } } } } },
       orderBy: [{ voucherDate: 'asc' }, { createdAt: 'asc' }],
     });
@@ -88,29 +100,29 @@ export class LedgerService {
     return { account: { id: account.id, accountCode: account.accountCode, accountName: account.accountName }, openingBalance, closingBalance, entries: rows };
   }
 
-  async dayBook(from: Date, to: Date, actor: AccountsPlatformUser) {
+  async dayBook(from: Date, to: Date, actor: AccActor) {
     return this.prisma.voucher.findMany({
-      where: { status: 'POSTED', voucherDate: { gte: from, lte: to }, instituteId: actor.institute_id },
+      where: { status: 'POSTED', voucherDate: { gte: from, lte: to }, instituteId: actor.institute_id, AND: [accScopeOf(actor, 'Voucher')] },
       include: { voucherType: true, entries: { include: { account: { select: { accountCode: true, accountName: true } } } } },
       orderBy: [{ voucherDate: 'asc' }, { voucherNumber: 'asc' }],
     });
   }
 
-  private async cashOrBankBook(kind: 'isCashAccount' | 'isBankAccount', from: Date, to: Date, actor: AccountsPlatformUser) {
+  private async cashOrBankBook(kind: 'isCashAccount' | 'isBankAccount', from: Date, to: Date, actor: AccActor) {
     const instituteId = actor.institute_id;
     const accounts = await this.prisma.ledgerAccount.findMany({ where: { [kind]: true, instituteId } });
     if (accounts.length === 0) return { accounts: [], openingBalance: { amount: 0, type: BalanceType.DEBIT }, closingBalance: { amount: 0, type: BalanceType.DEBIT }, entries: [] };
     const accountIds = accounts.map((a) => a.id);
 
-    const before = await this.movementsBefore(from, instituteId, accountIds);
+    const before = await this.movementsBefore(from, actor, accountIds);
     let runningSigned = accounts.reduce((sum, a) => {
       const m = before.get(a.id) ?? { debit: 0, credit: 0 };
-      return sum + toSigned(Number(a.openingBalance), a.openingBalanceType) + m.debit - m.credit;
+      return sum + openingOf(a, actor) + m.debit - m.credit;
     }, 0);
     const openingBalance = fromSigned(runningSigned);
 
     const entries = await this.prisma.voucherEntry.findMany({
-      where: { accountId: { in: accountIds }, voucherDate: { gte: from, lte: to }, voucher: { status: 'POSTED' } },
+      where: { accountId: { in: accountIds }, voucherDate: { gte: from, lte: to }, voucher: { status: 'POSTED', AND: [accScopeOf(actor, 'Voucher')] } },
       include: { account: { select: { accountCode: true, accountName: true } }, voucher: { select: { voucherNumber: true, voucherDate: true, narration: true } } },
       orderBy: [{ voucherDate: 'asc' }, { createdAt: 'asc' }],
     });
@@ -138,15 +150,15 @@ export class LedgerService {
     };
   }
 
-  cashBook(from: Date, to: Date, actor: AccountsPlatformUser) {
+  cashBook(from: Date, to: Date, actor: AccActor) {
     return this.cashOrBankBook('isCashAccount', from, to, actor);
   }
 
-  bankBook(from: Date, to: Date, actor: AccountsPlatformUser) {
+  bankBook(from: Date, to: Date, actor: AccActor) {
     return this.cashOrBankBook('isBankAccount', from, to, actor);
   }
 
-  async trialBalance(fyId: string, actor: AccountsPlatformUser) {
+  async trialBalance(fyId: string, actor: AccActor) {
     const instituteId = actor.institute_id;
     const fy = await this.prisma.financialYear.findFirst({ where: { id: fyId, instituteId } });
     if (!fy) throw new NotFoundException(`Financial year ${fyId} not found`);
@@ -157,14 +169,14 @@ export class LedgerService {
       orderBy: { accountCode: 'asc' },
     });
 
-    const movements = await this.movementsBetween(fy.startDate, fy.endDate, instituteId);
-    const openings = await this.movementsBefore(fy.startDate, instituteId);
+    const movements = await this.movementsBetween(fy.startDate, fy.endDate, actor);
+    const openings = await this.movementsBefore(fy.startDate, actor);
 
     let totalDebit = 0;
     let totalCredit = 0;
     const rows = accounts.map((a) => {
       const prior = openings.get(a.id) ?? { debit: 0, credit: 0 };
-      const openingSigned = toSigned(Number(a.openingBalance), a.openingBalanceType) + prior.debit - prior.credit;
+      const openingSigned = openingOf(a, actor) + prior.debit - prior.credit;
       const move = movements.get(a.id) ?? { debit: 0, credit: 0 };
       const closingSigned = openingSigned + move.debit - move.credit;
       const closing = fromSigned(closingSigned);
@@ -191,14 +203,14 @@ export class LedgerService {
     };
   }
 
-  async balanceSheet(asOf: Date, actor: AccountsPlatformUser) {
+  async balanceSheet(asOf: Date, actor: AccActor) {
     const instituteId = actor.institute_id;
     const accounts = await this.prisma.ledgerAccount.findMany({
       where: { instituteId },
       include: { group: { select: { groupName: true, nature: true } } },
     });
 
-    const movements = await this.movementsBetween(new Date(0), asOf, instituteId);
+    const movements = await this.movementsBetween(new Date(0), asOf, actor);
 
     let totalIncome = 0;
     let totalExpense = 0;
@@ -211,7 +223,7 @@ export class LedgerService {
 
     for (const a of accounts) {
       const move = movements.get(a.id) ?? { debit: 0, credit: 0 };
-      const signed = toSigned(Number(a.openingBalance), a.openingBalanceType) + move.debit - move.credit;
+      const signed = openingOf(a, actor) + move.debit - move.credit;
       const balance = fromSigned(signed);
       const row = { accountId: a.id, accountCode: a.accountCode, accountName: a.accountName, amount: balance.amount, balanceType: balance.type };
 
@@ -254,7 +266,7 @@ export class LedgerService {
     };
   }
 
-  async incomeExpenditure(from: Date, to: Date, actor: AccountsPlatformUser) {
+  async incomeExpenditure(from: Date, to: Date, actor: AccActor) {
     const instituteId = actor.institute_id;
     if (to < from) throw new BadRequestException('`to` must not be before `from`');
 
@@ -262,7 +274,7 @@ export class LedgerService {
       where: { instituteId, group: { nature: { in: [AccountNature.INCOME, AccountNature.EXPENSE] } } },
       include: { group: { select: { groupName: true, nature: true } } },
     });
-    const movements = await this.movementsBetween(from, to, instituteId, accounts.map((a) => a.id));
+    const movements = await this.movementsBetween(from, to, actor, accounts.map((a) => a.id));
 
     const income: any[] = [];
     const expenditure: any[] = [];

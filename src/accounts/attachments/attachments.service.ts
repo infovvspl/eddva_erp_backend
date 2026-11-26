@@ -5,6 +5,8 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { AccountsAuditService } from '../common/accounts-audit.service';
 import { ACCOUNTS_ENTITY } from '../common/accounts-entities';
 import { AccountsPlatformUser } from '../auth/accounts-auth.service';
+import { BranchWriteGate } from '../../platform-auth/branch-write-gate';
+import { AccActor, accScopeOf } from '../common/acc-actor';
 import { CreateVoucherAttachmentDto } from './dto/create-attachment.dto';
 
 const UPLOAD_ROOT = path.join(process.cwd(), 'uploads', 'accounts');
@@ -25,16 +27,18 @@ export class VoucherAttachmentsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly auditService: AccountsAuditService,
+    private readonly branchGate: BranchWriteGate,
   ) {}
 
-  async upload(file: Express.Multer.File, dto: CreateVoucherAttachmentDto, actor: AccountsPlatformUser) {
+  async upload(file: Express.Multer.File, dto: CreateVoucherAttachmentDto, actor: AccActor) {
     const { eddva_user_id: userId, institute_id: instituteId } = actor;
     if (!file) throw new BadRequestException('file is required');
     if (!ALLOWED_MIME_TYPES.has(file.mimetype)) throw new BadRequestException(`File type "${file.mimetype}" is not allowed`);
     if (file.size > MAX_SIZE_BYTES) throw new BadRequestException('File exceeds the 10MB size limit');
 
-    const voucher = await this.prisma.voucher.findFirst({ where: { id: dto.voucherId, instituteId } });
+    const voucher = await this.prisma.voucher.findFirst({ where: { id: dto.voucherId, instituteId, AND: [accScopeOf(actor, 'Voucher')] } });
     if (!voucher) throw new NotFoundException(`Voucher ${dto.voucherId} not found`);
+    if (voucher.branchId) await this.branchGate.assertWritable(voucher.branchId);
 
     const dir = path.join(UPLOAD_ROOT, voucher.id);
     fs.mkdirSync(dir, { recursive: true });
@@ -61,8 +65,8 @@ export class VoucherAttachmentsService {
     return attachment;
   }
 
-  async findAll(voucherId: string, actor: AccountsPlatformUser) {
-    const voucher = await this.prisma.voucher.findFirst({ where: { id: voucherId, instituteId: actor.institute_id } });
+  async findAll(voucherId: string, actor: AccActor) {
+    const voucher = await this.prisma.voucher.findFirst({ where: { id: voucherId, instituteId: actor.institute_id, AND: [accScopeOf(actor, 'Voucher')] } });
     if (!voucher) throw new NotFoundException(`Voucher ${voucherId} not found`);
     return this.prisma.voucherAttachment.findMany({ where: { voucherId }, orderBy: { uploadedAt: 'desc' } });
   }
@@ -73,24 +77,26 @@ export class VoucherAttachmentsService {
    * another's file by guessing an id. A miss is reported as not-found rather
    * than forbidden so ids in other tenants are not confirmed to exist.
    */
-  private async findOne(id: string, instituteId: string) {
+  private async findOne(id: string, actor: AccActor) {
     const attachment = await this.prisma.voucherAttachment.findFirst({
-      where: { id, voucher: { instituteId } },
+      where: { id, voucher: { instituteId: actor.institute_id, AND: [accScopeOf(actor, 'Voucher')] } },
+      include: { voucher: { select: { branchId: true } } },
     });
     if (!attachment) throw new NotFoundException(`Attachment ${id} not found`);
     return attachment;
   }
 
-  async getFileForDownload(id: string, actor: AccountsPlatformUser) {
-    const attachment = await this.findOne(id, actor.institute_id);
+  async getFileForDownload(id: string, actor: AccActor) {
+    const attachment = await this.findOne(id, actor);
     const absolutePath = path.join(process.cwd(), attachment.fileUrl);
     if (!fs.existsSync(absolutePath)) throw new NotFoundException('The stored file could not be found on disk');
     return { attachment, absolutePath };
   }
 
-  async remove(id: string, actor: AccountsPlatformUser) {
+  async remove(id: string, actor: AccActor) {
     const userId = actor.eddva_user_id;
-    const attachment = await this.findOne(id, actor.institute_id);
+    const attachment = await this.findOne(id, actor);
+    if (attachment.voucher.branchId) await this.branchGate.assertWritable(attachment.voucher.branchId);
     const absolutePath = path.join(process.cwd(), attachment.fileUrl);
     try {
       if (fs.existsSync(absolutePath)) fs.unlinkSync(absolutePath);

@@ -15,6 +15,8 @@ import { AdmissionPlatformUser } from '../auth/admission-auth.service';
 import { AdmissionAccessService } from '../common/admission-access.service';
 import { AdmissionAuditService } from '../common/admission-audit.service';
 import { AdmissionLookupService } from '../common/admission-lookup.service';
+import { AdmActor, admBranchOf, admScopeOf } from '../common/adm-actor';
+import { BranchWriteGate } from '../../platform-auth/branch-write-gate';
 import { AdmissionNumberingService } from '../common/admission-numbering.service';
 import { AdmissionSeatsService } from '../common/admission-seats.service';
 import { ADM_ENTITY } from '../common/admission-entities';
@@ -89,7 +91,20 @@ export class ApplicationsService {
     private readonly access: AdmissionAccessService,
     private readonly audit: AdmissionAuditService,
     private readonly notifications: AdmissionNotificationService,
+    private readonly branchGate: BranchWriteGate,
   ) {}
+
+  /** The application, found only inside the caller's branches (another branch's is a 404). */
+  private scoped(actor: AdmActor, id: number, tx?: Prisma.TransactionClient) {
+    return this.lookup.application(actor.institute_id, id, tx, admScopeOf(actor, 'AdmissionApplication'));
+  }
+
+  /** The application for a change: inside the caller's branches, and its branch must be open. */
+  private async scopedForWrite(actor: AdmActor, id: number) {
+    const row = await this.scoped(actor, id);
+    if (row.branch_id) await this.branchGate.assertWritable(row.branch_id);
+    return row;
+  }
 
   // ─── Create (direct, or converting an enquiry) ────────────────────────────
 
@@ -100,7 +115,7 @@ export class ApplicationsService {
    */
   async createWithinTx(
     tx: Prisma.TransactionClient,
-    actor: AdmissionPlatformUser,
+    actor: AdmActor,
     dto: CreateApplicationDto,
   ) {
     if (!!dto.applicant_id === !!dto.applicant) {
@@ -124,7 +139,7 @@ export class ApplicationsService {
     await this.lookup.program(actor.institute_id, dto.program_id, tx);
 
     const enquiry = dto.source_enquiry_id
-      ? await this.lookup.enquiry(actor.institute_id, dto.source_enquiry_id, tx)
+      ? await this.lookup.enquiry(actor.institute_id, dto.source_enquiry_id, tx, admScopeOf(actor, 'AdmissionEnquiry'))
       : null;
     if (enquiry) {
       if (enquiry.status === 'converted') {
@@ -144,17 +159,29 @@ export class ApplicationsService {
       }
     }
 
+    const existingApplicant = dto.applicant_id
+      ? await this.lookup.applicant(actor.institute_id, dto.applicant_id, tx, admScopeOf(actor, 'AdmissionApplicant'))
+      : null;
+
+    // Branch-wise: the application is filed in the caller's branch; a caller with a whole-institute grant who names none takes the
+    // branch of the enquiry or applicant it grows out of. Two parents in different branches cannot be joined.
+    const parentBranches = [enquiry?.branch_id, existingApplicant?.branch_id].filter((b): b is string => !!b);
+    if (new Set(parentBranches).size > 1) {
+      throw new BusinessException('BRANCH_MISMATCH', 'The enquiry and the applicant belong to different branches.');
+    }
+    const branchId = admBranchOf(actor, parentBranches[0] ?? null);
+    if (branchId) await this.branchGate.assertWritable(branchId);
+
     let applicantId: number;
     let applicantReused = false;
-    if (dto.applicant_id) {
-      applicantId = (
-        await this.lookup.applicant(actor.institute_id, dto.applicant_id, tx)
-      ).applicant_id;
+    if (existingApplicant) {
+      applicantId = existingApplicant.applicant_id;
     } else {
       const result = await this.applicants.createOrReuse(
         tx,
         actor,
         dto.applicant!,
+        branchId,
       );
       applicantId = result.applicant.applicant_id;
       applicantReused = result.reused;
@@ -182,6 +209,7 @@ export class ApplicationsService {
     const application = await tx.admissionApplication.create({
       data: {
         institute_id: actor.institute_id,
+        branch_id: branchId,
         applicant_id: applicantId,
         session_id: dto.session_id,
         program_id: dto.program_id,
@@ -217,7 +245,7 @@ export class ApplicationsService {
     return { application, applicant_reused: applicantReused, enquiry };
   }
 
-  async create(actor: AdmissionPlatformUser, dto: CreateApplicationDto) {
+  async create(actor: AdmActor, dto: CreateApplicationDto) {
     let result: Awaited<ReturnType<ApplicationsService['createWithinTx']>>;
     try {
       result = await this.prisma.$transaction((tx) =>
@@ -323,7 +351,7 @@ export class ApplicationsService {
     };
   }
 
-  async findAll(instituteId: string, query: QueryApplicationDto) {
+  async findAll(actor: AdmActor, query: QueryApplicationDto) {
     const { skip, take, page, limit } = parsePagination(query);
     const sortBy = parseSort(query.sortBy, SORT_FIELDS, 'created_at');
 
@@ -341,8 +369,8 @@ export class ApplicationsService {
       );
     }
 
-    const where: Prisma.AdmissionApplicationWhereInput = {
-      institute_id: instituteId,
+    const base: Prisma.AdmissionApplicationWhereInput = {
+      institute_id: actor.institute_id,
       deleted_at: null,
       session_id: query.session_id,
       program_id: query.program_id,
@@ -375,6 +403,7 @@ export class ApplicationsService {
           }
         : {}),
     };
+    const where: Prisma.AdmissionApplicationWhereInput = { AND: [base, admScopeOf(actor, 'AdmissionApplication')] };
 
     const [rows, total] = await this.prisma.$transaction([
       this.prisma.admissionApplication.findMany({
@@ -429,12 +458,10 @@ export class ApplicationsService {
     return { data, pagination: buildMeta(total, page, limit) };
   }
 
-  async findOne(instituteId: string, id: number) {
+  async findOne(actor: AdmActor, id: number) {
     const application = await this.prisma.admissionApplication.findFirst({
       where: {
-        application_id: id,
-        institute_id: instituteId,
-        deleted_at: null,
+        AND: [{ application_id: id, institute_id: actor.institute_id, deleted_at: null }, admScopeOf(actor, 'AdmissionApplication')],
       },
       include: {
         applicant: true,
@@ -505,8 +532,8 @@ export class ApplicationsService {
   }
 
   /** Authoritative status plus the supporting child-stage picture — the status itself is never inferred from children. */
-  async getStatus(instituteId: string, id: number) {
-    const application = await this.findOne(instituteId, id);
+  async getStatus(actor: AdmActor, id: number) {
+    const application = await this.findOne(actor, id);
     const applicant = application.applicant;
     const missing = COMPLETE_PROFILE_FIELDS.filter((f) => !applicant[f]);
     return {
@@ -532,19 +559,19 @@ export class ApplicationsService {
     };
   }
 
-  async activity(instituteId: string, id: number) {
-    await this.lookup.application(instituteId, id);
+  async activity(actor: AdmActor, id: number) {
+    await this.scoped(actor, id);
     return this.audit.getApplicationActivity(id);
   }
 
   // ─── Update / status / delete ─────────────────────────────────────────────
 
   async update(
-    actor: AdmissionPlatformUser,
+    actor: AdmActor,
     id: number,
     dto: UpdateApplicationDto,
   ) {
-    const existing = await this.lookup.application(actor.institute_id, id);
+    const existing = await this.scopedForWrite(actor, id);
     if (!EDITABLE_STATUSES.includes(existing.status)) {
       throw new BusinessException(
         'APPLICATION_NOT_EDITABLE',
@@ -605,20 +632,19 @@ export class ApplicationsService {
   }
 
   async changeStatus(
-    actor: AdmissionPlatformUser,
+    actor: AdmActor,
     id: number,
     dto: ChangeApplicationStatusDto,
   ) {
     const application = await this.prisma.admissionApplication.findFirst({
       where: {
-        application_id: id,
-        institute_id: actor.institute_id,
-        deleted_at: null,
+        AND: [{ application_id: id, institute_id: actor.institute_id, deleted_at: null }, admScopeOf(actor, 'AdmissionApplication')],
       },
       include: { applicant: true, session: true },
     });
     if (!application)
       throw new NotFoundException(`Application #${id} not found`);
+    if (application.branch_id) await this.branchGate.assertWritable(application.branch_id);
 
     const from = application.status;
     assertManualTransition(from, dto.status);
@@ -682,12 +708,12 @@ export class ApplicationsService {
       message: `Application ${application.application_number} is now ${dto.status.replace('_', ' ')}.`,
     });
 
-    return this.findOne(actor.institute_id, id);
+    return this.findOne(actor, id);
   }
 
   /** Soft delete — admission records are history. Only never-progressed or already-closed applications. */
-  async remove(actor: AdmissionPlatformUser, id: number) {
-    const application = await this.lookup.application(actor.institute_id, id);
+  async remove(actor: AdmActor, id: number) {
+    const application = await this.scopedForWrite(actor, id);
     if (!DELETABLE_STATUSES.includes(application.status)) {
       throw new ConflictException(
         `An application in status "${application.status}" cannot be deleted. Cancel or reject it first.`,

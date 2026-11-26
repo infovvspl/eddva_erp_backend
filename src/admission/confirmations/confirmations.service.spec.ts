@@ -37,9 +37,19 @@ describe('ConfirmationsService.confirm — the applicant→student boundary', ()
   const numbering = { next: jest.fn() };
   const audit = { log: jest.fn() };
   const notifications = { queue: jest.fn() };
+  // the scope service in front of the lookup mocks: for a module-login user it does exactly what the lookup did
+  const scopes = (() => {
+    const lk = lookup as unknown as Record<string, ((...a: unknown[]) => unknown) | undefined>;
+    return {
+      read: (a: { institute_id: string }, id: number, tx?: unknown) => lk.application?.(a.institute_id, id, tx),
+      write: (a: { institute_id: string }, id: number, tx?: unknown) => lk.application?.(a.institute_id, id, tx),
+      lock: (a: { institute_id: string }, id: number, tx?: unknown) => lk.lockApplication?.(a.institute_id, id, tx),
+    };
+  })();
   const service = new ConfirmationsService(
     prisma as never,
     lookup as never,
+    scopes as never,
     numbering as never,
     audit as never,
     notifications as never,
@@ -244,9 +254,19 @@ describe('ConfirmationsService.cancel / linkStudent', () => {
     lockApplication: jest.fn().mockResolvedValue({ application_id: 1 }),
   };
   const audit = { log: jest.fn() };
+  // the scope service in front of the lookup mocks: for a module-login user it does exactly what the lookup did
+  const scopes = (() => {
+    const lk = lookup as unknown as Record<string, ((...a: unknown[]) => unknown) | undefined>;
+    return {
+      read: (a: { institute_id: string }, id: number, tx?: unknown) => lk.application?.(a.institute_id, id, tx),
+      write: (a: { institute_id: string }, id: number, tx?: unknown) => lk.application?.(a.institute_id, id, tx),
+      lock: (a: { institute_id: string }, id: number, tx?: unknown) => lk.lockApplication?.(a.institute_id, id, tx),
+    };
+  })();
   const service = new ConfirmationsService(
     prisma as never,
     lookup as never,
+    scopes as never,
     {} as never,
     audit as never,
     {} as never,

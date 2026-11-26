@@ -9,6 +9,9 @@ import { AdmissionInstituteAdminViewOnlyGuard } from '../auth/admission-institut
 import { AdmissionPermissionsGuard } from '../auth/admission-permissions.guard';
 import { RequirePermission } from '../auth/require-permissions.decorator';
 import { AdmissionUser } from '../auth/admission-user.decorator';
+import type { AdmActor } from '../common/adm-actor';
+import { PlatformOrLegacyGuard } from '../../platform-auth/platform-or-legacy.guard';
+import { RequirePlatformPermission } from '../../platform-auth/require-platform-permission';
 import type { AdmissionPlatformUser } from '../auth/admission-auth.service';
 import { AdmissionNotificationService } from './admission-notification.service';
 
@@ -46,9 +49,11 @@ class QueryNotificationDto {
 @ApiTags('Admission / Notification Log')
 @ApiBearerAuth()
 @UseGuards(
-  AdmissionJwtGuard,
-  AdmissionInstituteAdminViewOnlyGuard,
-  AdmissionPermissionsGuard,
+  PlatformOrLegacyGuard(
+    AdmissionJwtGuard,
+    AdmissionInstituteAdminViewOnlyGuard,
+    AdmissionPermissionsGuard,
+  ),
 )
 @Controller('api/admission/notifications')
 export class AdmissionNotificationsController {
@@ -60,8 +65,9 @@ export class AdmissionNotificationsController {
     summary:
       'Notification outbox. No email/SMS provider is wired up, so entries stay `queued` — nothing is claimed as sent',
   })
+  @RequirePlatformPermission('erp.admission.notification.view', { scope: 'all' })
   findAll(
-    @AdmissionUser() user: AdmissionPlatformUser,
+    @AdmissionUser() user: AdmActor,
     @Query() query: QueryNotificationDto,
   ) {
     return this.svc.findAll(user.institute_id, query);

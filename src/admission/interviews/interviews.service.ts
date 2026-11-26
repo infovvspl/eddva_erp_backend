@@ -10,6 +10,8 @@ import { AdmissionPlatformUser } from '../auth/admission-auth.service';
 import { AdmissionAccessService } from '../common/admission-access.service';
 import { AdmissionAuditService } from '../common/admission-audit.service';
 import { AdmissionLookupService } from '../common/admission-lookup.service';
+import { AdmissionScopeService } from '../common/admission-scope.service';
+import { AdmActor, admScopeOf } from '../common/adm-actor';
 import { ADM_ENTITY } from '../common/admission-entities';
 import { BusinessException } from '../common/business-exception';
 import { ASSESSABLE_STATUSES } from '../common/application-state';
@@ -58,6 +60,7 @@ export class InterviewsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly lookup: AdmissionLookupService,
+    private readonly scopes: AdmissionScopeService,
     private readonly access: AdmissionAccessService,
     private readonly audit: AdmissionAuditService,
     private readonly notifications: AdmissionNotificationService,
@@ -67,7 +70,7 @@ export class InterviewsService {
    * `interviews:read` sees everything; `interviews:read_assigned` alone sees
    * only interviews the user is on the panel of. Neither → 403.
    */
-  private async readScope(actor: AdmissionPlatformUser): Promise<ReadScope> {
+  private async readScope(actor: AdmActor): Promise<ReadScope> {
     if (await this.access.hasPermission(actor, 'interviews', 'read'))
       return { all: true };
     if (await this.access.hasPermission(actor, 'interviews', 'read_assigned'))
@@ -87,26 +90,26 @@ export class InterviewsService {
   }
 
   private async assertPanel(
-    instituteId: string,
+    actor: AdmActor,
     panelistIds: string[] | undefined,
   ) {
+    // The panel is picked from the module's own team list; a platform user is not on it yet (WP3d), so a panel cannot be named on this sign-in.
+    if (actor.platform && (panelistIds ?? []).length > 0) {
+      throw new BusinessException('ASSIGN_NOT_AVAILABLE', 'Naming an interview panel is not available on this sign-in yet.');
+    }
     for (const id of panelistIds ?? [])
-      await this.lookup.staffMember(instituteId, id);
+      await this.lookup.staffMember(actor.institute_id, id);
   }
 
   // ─── Schedule / reschedule / status ───────────────────────────────────────
 
-  async schedule(actor: AdmissionPlatformUser, dto: ScheduleInterviewDto) {
+  async schedule(actor: AdmActor, dto: ScheduleInterviewDto) {
     const when = new Date(dto.scheduled_datetime);
     this.assertFuture(when);
-    await this.assertPanel(actor.institute_id, dto.panelist_ids);
+    await this.assertPanel(actor, dto.panelist_ids);
 
     const interview = await this.prisma.$transaction(async (tx) => {
-      const application = await this.lookup.lockApplication(
-        actor.institute_id,
-        dto.application_id,
-        tx,
-      );
+      const application = await this.scopes.lock(actor, dto.application_id, tx);
       if (!ASSESSABLE_STATUSES.includes(application.status)) {
         throw new BusinessException(
           'APPLICATION_NOT_ELIGIBLE',
@@ -167,11 +170,12 @@ export class InterviewsService {
   }
 
   async reschedule(
-    actor: AdmissionPlatformUser,
+    actor: AdmActor,
     id: number,
     dto: RescheduleInterviewDto,
   ) {
     const existing = await this.lookup.interview(actor.institute_id, id);
+    await this.scopes.write(actor, existing.application_id); // inside the caller's branches, and the branch is open
     if (!['scheduled', 'rescheduled', 'no_show'].includes(existing.status)) {
       throw new BusinessException(
         'INTERVIEW_NOT_RESCHEDULABLE',
@@ -184,7 +188,7 @@ export class InterviewsService {
       : existing.scheduled_datetime;
     if (dto.scheduled_datetime) this.assertFuture(when);
     else if (existing.status === 'no_show') this.assertFuture(when); // a no-show needs a *new* future slot
-    await this.assertPanel(actor.institute_id, dto.panelist_ids);
+    await this.assertPanel(actor, dto.panelist_ids);
 
     const updated = await this.prisma.$transaction(async (tx) => {
       const result = await tx.admissionInterview.updateMany({
@@ -247,7 +251,7 @@ export class InterviewsService {
   }
 
   async setStatus(
-    actor: AdmissionPlatformUser,
+    actor: AdmActor,
     id: number,
     dto: UpdateInterviewStatusDto,
   ) {
@@ -258,6 +262,7 @@ export class InterviewsService {
       );
     }
     const existing = await this.lookup.interview(actor.institute_id, id);
+    await this.scopes.write(actor, existing.application_id); // inside the caller's branches, and the branch is open
     const result = await this.prisma.admissionInterview.updateMany({
       where: { interview_id: id, status: { in: ['scheduled', 'rescheduled'] } },
       data: { status: dto.status },
@@ -292,7 +297,7 @@ export class InterviewsService {
    * `interviews:evaluate` may. Scores are audit-logged with evaluator + time.
    */
   async evaluate(
-    actor: AdmissionPlatformUser,
+    actor: AdmActor,
     id: number,
     dto: EvaluateInterviewDto,
   ) {
@@ -304,6 +309,7 @@ export class InterviewsService {
       include: { panelists: true },
     });
     if (!interview) throw new NotFoundException(`Interview #${id} not found`);
+    await this.scopes.write(actor, interview.application_id);
 
     if (
       interview.panelists.length > 0 &&
@@ -373,7 +379,7 @@ export class InterviewsService {
 
   // ─── Read ─────────────────────────────────────────────────────────────────
 
-  async findAll(actor: AdmissionPlatformUser, query: QueryInterviewDto) {
+  async findAll(actor: AdmActor, query: QueryInterviewDto) {
     const scope = await this.readScope(actor);
     const { skip, take, page, limit } = parsePagination(query);
     const sortBy = parseSort(query.sortBy, SORT_FIELDS, 'scheduled_datetime');
@@ -386,6 +392,7 @@ export class InterviewsService {
       application: {
         institute_id: actor.institute_id,
         deleted_at: null,
+        AND: [admScopeOf(actor, 'AdmissionApplication')],
         program_id: query.program_id,
         session_id: query.session_id,
       },
@@ -410,12 +417,12 @@ export class InterviewsService {
     };
   }
 
-  async findOne(actor: AdmissionPlatformUser, id: number) {
+  async findOne(actor: AdmActor, id: number) {
     const scope = await this.readScope(actor);
     const interview = await this.prisma.admissionInterview.findFirst({
       where: {
         interview_id: id,
-        application: { institute_id: actor.institute_id, deleted_at: null },
+        application: { institute_id: actor.institute_id, deleted_at: null, AND: [admScopeOf(actor, 'AdmissionApplication')], },
       },
       include: INCLUDE_DETAIL,
     });
@@ -434,7 +441,7 @@ export class InterviewsService {
   /** An assigned-only evaluator sees only their own evaluation, so other panelists' scores cannot bias theirs. */
   private redact<T extends { evaluations: { evaluator_id: string }[] }>(
     interview: T,
-    actor: AdmissionPlatformUser,
+    actor: AdmActor,
     scope: ReadScope,
   ): T {
     if (scope.all) return interview;

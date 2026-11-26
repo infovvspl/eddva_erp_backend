@@ -6,6 +6,7 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { FrontOfficeAuditService } from '../common/front-office-audit.service';
 import { NumberingService } from '../../numbering/numbering.service';
 import { FrontOfficeNotificationService } from '../notifications/front-office-notification.service';
+import { BranchWriteGate } from '../../platform-auth/branch-write-gate';
 
 const INST = 'inst-1';
 
@@ -34,6 +35,7 @@ describe('VisitorLogsService', () => {
         { provide: NumberingService, useValue: mockNumbering },
         { provide: FrontOfficeNotificationService, useValue: mockNotifications },
         { provide: VisitorsService, useValue: mockVisitorsService },
+        { provide: BranchWriteGate, useValue: { assertWritable: jest.fn() } },
       ],
     }).compile();
 
@@ -50,7 +52,7 @@ describe('VisitorLogsService', () => {
     it('cannot check in against another institute\'s appointment', async () => {
       mockPrisma.frontOfficeAppointment.findFirst.mockResolvedValue(null);
       await expect(service.checkIn(INST, { appointment_id: 1 } as any)).rejects.toThrow(NotFoundException);
-      expect(mockPrisma.frontOfficeAppointment.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { appointment_id: 1, institute_id: INST } }));
+      expect(mockPrisma.frontOfficeAppointment.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { AND: [{ appointment_id: 1, institute_id: INST }, {}] } }));
     });
 
     it('rejects a duplicate active visit for the same visitor', async () => {
@@ -86,7 +88,7 @@ describe('VisitorLogsService', () => {
 
       await service.checkIn(INST, { appointment_id: 1 } as any);
 
-      expect(mockVisitorsService.findOrCreate).toHaveBeenCalledWith(INST, expect.objectContaining({ full_name: 'Kavita Rao' }), undefined);
+      expect(mockVisitorsService.findOrCreate).toHaveBeenCalledWith(INST, expect.objectContaining({ full_name: 'Kavita Rao' }), undefined, undefined);
     });
 
     it('throws when neither visitor_id, appointment, nor full_name identify the visitor', async () => {

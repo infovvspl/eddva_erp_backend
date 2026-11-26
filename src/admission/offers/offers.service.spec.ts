@@ -44,9 +44,19 @@ describe('OffersService', () => {
   const seats = { lockAndAssertSeatAvailable: jest.fn() };
   const audit = { log: jest.fn() };
   const notifications = { queue: jest.fn(), queueMany: jest.fn() };
+  // the scope service in front of the lookup mocks: for a module-login user it does exactly what the lookup did
+  const scopes = (() => {
+    const lk = lookup as unknown as Record<string, ((...a: unknown[]) => unknown) | undefined>;
+    return {
+      read: (a: { institute_id: string }, id: number, tx?: unknown) => lk.application?.(a.institute_id, id, tx),
+      write: (a: { institute_id: string }, id: number, tx?: unknown) => lk.application?.(a.institute_id, id, tx),
+      lock: (a: { institute_id: string }, id: number, tx?: unknown) => lk.lockApplication?.(a.institute_id, id, tx),
+    };
+  })();
   const service = new OffersService(
     db as never,
     lookup as never,
+    scopes as never,
     seats as never,
     audit as never,
     notifications as never,
@@ -370,14 +380,14 @@ describe('OffersService', () => {
       db.admissionOffer.findUnique.mockResolvedValue(
         offerWithApplication({ offer_expiry_date: past(1) }),
       );
-      const overdue = await service.getForApplication('inst-1', 1);
+      const overdue = await service.getForApplication({ institute_id: 'inst-1' } as never, 1);
       expect(overdue.seconds_until_expiry).toBe(0);
       expect(overdue.expiry_pending_sweep).toBe(true);
 
       db.admissionOffer.findUnique.mockResolvedValue(
         offerWithApplication({ offer_expiry_date: future(1) }),
       );
-      const live = await service.getForApplication('inst-1', 1);
+      const live = await service.getForApplication({ institute_id: 'inst-1' } as never, 1);
       expect(live.seconds_until_expiry).toBeGreaterThan(3500);
       expect(live.expiry_pending_sweep).toBe(false);
 
@@ -385,7 +395,7 @@ describe('OffersService', () => {
         offerWithApplication({ status: 'accepted' }),
       );
       expect(
-        (await service.getForApplication('inst-1', 1)).seconds_until_expiry,
+        (await service.getForApplication({ institute_id: 'inst-1' } as never, 1)).seconds_until_expiry,
       ).toBeNull();
     });
   });

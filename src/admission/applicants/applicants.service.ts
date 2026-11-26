@@ -1,9 +1,12 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { AdmissionApplicant, Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
+import type { Where } from '../../platform-auth/scope-filter';
 import { AdmissionPlatformUser } from '../auth/admission-auth.service';
 import { AdmissionAuditService } from '../common/admission-audit.service';
 import { AdmissionLookupService } from '../common/admission-lookup.service';
+import { AdmActor, admBranchOf, admScopeOf } from '../common/adm-actor';
+import { BranchWriteGate } from '../../platform-auth/branch-write-gate';
 import { ADM_ENTITY } from '../common/admission-entities';
 import { BusinessException } from '../common/business-exception';
 import {
@@ -29,6 +32,7 @@ export class ApplicantsService {
     private readonly prisma: PrismaService,
     private readonly lookup: AdmissionLookupService,
     private readonly audit: AdmissionAuditService,
+    private readonly branchGate: BranchWriteGate,
   ) {}
 
   /**
@@ -40,6 +44,7 @@ export class ApplicantsService {
     db: Prisma.TransactionClient,
     instituteId: string,
     input: Pick<CreateApplicantDto, 'name' | 'phone' | 'email' | 'dob'>,
+    scope: Where = {},
   ): Promise<AdmissionApplicant | undefined> {
     const contact: Prisma.AdmissionApplicantWhereInput[] = [
       { phone: input.phone },
@@ -53,6 +58,7 @@ export class ApplicantsService {
         deleted_at: null,
         name: { equals: input.name.trim(), mode: 'insensitive' },
         OR: contact,
+        AND: [scope],
       },
       take: 10,
     });
@@ -80,25 +86,33 @@ export class ApplicantsService {
   /** Creates the applicant unless the same person already exists, in which case that record is reused. */
   async createOrReuse(
     db: Prisma.TransactionClient,
-    actor: AdmissionPlatformUser,
+    actor: AdmActor,
     input: CreateApplicantDto,
+    branchId: string | null = null,
   ): Promise<{ applicant: AdmissionApplicant; reused: boolean }> {
     await this.lockPerson(db, actor.institute_id, input.name);
-    const duplicate = await this.findDuplicate(db, actor.institute_id, input);
+    // the same person in ANOTHER branch is a different record: a branch never reuses (or sees) another branch's applicant
+    const duplicate = await this.findDuplicate(db, actor.institute_id, input, this.duplicateScope(actor, branchId));
     if (duplicate) return { applicant: duplicate, reused: true };
 
     const applicant = await db.admissionApplicant.create({
-      data: this.toCreateData(input, actor),
+      data: this.toCreateData(input, actor, branchId),
     });
     return { applicant, reused: false };
   }
 
+  private duplicateScope(actor: AdmActor, branchId: string | null): Where {
+    return branchId ? { branch_id: branchId } : admScopeOf(actor, 'AdmissionApplicant');
+  }
+
   private toCreateData(
     input: CreateApplicantDto,
-    actor: AdmissionPlatformUser,
+    actor: AdmActor,
+    branchId: string | null = null,
   ): Prisma.AdmissionApplicantUncheckedCreateInput {
     return {
       institute_id: actor.institute_id,
+      branch_id: branchId,
       created_by: actor.eddva_user_id,
       ...this.toUpdateData(input),
       name: input.name.trim(),
@@ -120,10 +134,12 @@ export class ApplicantsService {
     };
   }
 
-  async create(actor: AdmissionPlatformUser, dto: CreateApplicantDto) {
+  async create(actor: AdmActor, dto: CreateApplicantDto) {
+    const branchId = admBranchOf(actor);
+    if (branchId) await this.branchGate.assertWritable(branchId);
     const applicant = await this.prisma.$transaction(async (tx) => {
       await this.lockPerson(tx, actor.institute_id, dto.name);
-      const duplicate = await this.findDuplicate(tx, actor.institute_id, dto);
+      const duplicate = await this.findDuplicate(tx, actor.institute_id, dto, this.duplicateScope(actor, branchId));
       if (duplicate) {
         throw new BusinessException(
           'DUPLICATE_APPLICANT',
@@ -133,7 +149,7 @@ export class ApplicantsService {
         );
       }
       return tx.admissionApplicant.create({
-        data: this.toCreateData(dto, actor),
+        data: this.toCreateData(dto, actor, branchId),
       });
     });
     await this.audit.log(actor, {
@@ -144,11 +160,11 @@ export class ApplicantsService {
     return applicant;
   }
 
-  async findAll(instituteId: string, query: QueryApplicantDto) {
+  async findAll(actor: AdmActor, query: QueryApplicantDto) {
     const { skip, take, page, limit } = parsePagination(query);
     const sortBy = parseSort(query.sortBy, SORT_FIELDS, 'created_at');
-    const where: Prisma.AdmissionApplicantWhereInput = {
-      institute_id: instituteId,
+    const base: Prisma.AdmissionApplicantWhereInput = {
+      institute_id: actor.institute_id,
       deleted_at: null,
       ...(query.search
         ? {
@@ -160,6 +176,7 @@ export class ApplicantsService {
           }
         : {}),
     };
+    const where: Prisma.AdmissionApplicantWhereInput = { AND: [base, admScopeOf(actor, 'AdmissionApplicant')] };
     const [data, total] = await this.prisma.$transaction([
       this.prisma.admissionApplicant.findMany({
         where,
@@ -172,13 +189,13 @@ export class ApplicantsService {
     return { data, pagination: buildMeta(total, page, limit) };
   }
 
-  async findOne(instituteId: string, id: number) {
-    await this.lookup.applicant(instituteId, id);
+  async findOne(actor: AdmActor, id: number) {
+    await this.lookup.applicant(actor.institute_id, id, undefined, admScopeOf(actor, 'AdmissionApplicant'));
     return this.prisma.admissionApplicant.findUniqueOrThrow({
       where: { applicant_id: id },
       include: {
         applications: {
-          where: { deleted_at: null },
+          where: { AND: [{ deleted_at: null }, admScopeOf(actor, 'AdmissionApplication')] },
           select: {
             application_id: true,
             application_number: true,
@@ -194,11 +211,12 @@ export class ApplicantsService {
   }
 
   async update(
-    actor: AdmissionPlatformUser,
+    actor: AdmActor,
     id: number,
     dto: UpdateApplicantDto,
   ) {
-    await this.lookup.applicant(actor.institute_id, id);
+    const existing = await this.lookup.applicant(actor.institute_id, id, undefined, admScopeOf(actor, 'AdmissionApplicant'));
+    if (existing.branch_id) await this.branchGate.assertWritable(existing.branch_id);
     const updated = await this.prisma.admissionApplicant.update({
       where: { applicant_id: id },
       data: this.toUpdateData(dto),

@@ -1,7 +1,7 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { HostelComplaintStatus, Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
-import { HostelPlatformUser } from '../auth/hostel-auth.service';
+import { HoActor, HoWho, blockScope, bedScope, complaintScope, hoBranchOf, instituteOf, residentScope, roomScope, viaResident } from '../common/ho-actor';
 import { HostelAuditService } from '../common/hostel-audit.service';
 import { HostelLookupService } from '../common/hostel-lookup.service';
 import { HostelNotificationService } from '../notifications/hostel-notification.service';
@@ -56,7 +56,7 @@ export class ComplaintsService {
     complaintId: number,
     notes: string,
     statusChange: string | undefined,
-    actor: HostelPlatformUser,
+    actor: HoActor,
   ) {
     return tx.hostelComplaintUpdate.create({
       data: {
@@ -79,7 +79,7 @@ export class ComplaintsService {
     return room?.block.warden_user_id ?? null;
   }
 
-  async create(actor: HostelPlatformUser, dto: CreateHostelComplaintDto) {
+  async create(actor: HoActor, dto: CreateHostelComplaintDto) {
     if (!dto.resident_id && !dto.room_id) {
       throw new BusinessException(
         'COMPLAINT_TARGET_REQUIRED',
@@ -87,8 +87,9 @@ export class ComplaintsService {
       );
     }
     let roomId = dto.room_id ?? null;
+    let residentBranch: string | null = null;
     if (dto.resident_id) {
-      await this.lookup.resident(actor.institute_id, dto.resident_id);
+      residentBranch = (await this.lookup.resident(actor, dto.resident_id)).branch_id;
       if (!roomId) {
         const current = await this.prisma.hostelRoomAllotment.findFirst({
           where: { resident_id: dto.resident_id, status: 'active' },
@@ -97,12 +98,19 @@ export class ComplaintsService {
         roomId = current?.room_id ?? null;
       }
     }
-    if (roomId) await this.lookup.room(actor.institute_id, roomId);
+    const roomBranch = roomId ? (await this.lookup.room(actor, roomId)).block.branch_id : null;
+    // a complaint belongs to the branch of the resident or room it is about (a caller's own branch otherwise)
+    if (residentBranch && roomBranch && residentBranch !== roomBranch) {
+      throw new BusinessException('BRANCH_MISMATCH', 'This resident and this room belong to different branches.');
+    }
+    const branch_id = residentBranch ?? roomBranch ?? hoBranchOf(actor);
+    await this.lookup.assertWritable({ branch_id });
 
     const complaint = await this.prisma.$transaction(async (tx) => {
       const created = await tx.hostelComplaint.create({
         data: {
           institute_id: actor.institute_id,
+          branch_id,
           resident_id: dto.resident_id,
           room_id: roomId,
           category: dto.category,
@@ -143,10 +151,11 @@ export class ComplaintsService {
     return complaint;
   }
 
-  async findAll(instituteId: string, query: QueryHostelComplaintDto) {
+  async findAll(who: HoWho, query: QueryHostelComplaintDto) {
+    const instituteId = instituteOf(who);
     const { skip, take, page, limit } = parsePagination(query);
     const range = buildDateRange(query.from, query.to);
-    const where: Prisma.HostelComplaintWhereInput = {
+    const base: Prisma.HostelComplaintWhereInput = {
       institute_id: instituteId,
       status: query.status,
       priority: query.priority,
@@ -174,6 +183,7 @@ export class ComplaintsService {
           }
         : {}),
     };
+    const where: Prisma.HostelComplaintWhereInput = { AND: [base, complaintScope(who)] };
     const [data, total] = await this.prisma.$transaction([
       this.prisma.hostelComplaint.findMany({
         where,
@@ -188,8 +198,9 @@ export class ComplaintsService {
     return { data, pagination: buildMeta(total, page, limit) };
   }
 
-  async findOne(instituteId: string, id: number) {
-    await this.lookup.complaint(instituteId, id);
+  async findOne(who: HoWho, id: number) {
+    const instituteId = instituteOf(who);
+    await this.lookup.complaint(who, id);
     return this.prisma.hostelComplaint.findFirstOrThrow({
       where: { complaint_id: id },
       include: {
@@ -200,11 +211,12 @@ export class ComplaintsService {
   }
 
   async update(
-    actor: HostelPlatformUser,
+    actor: HoActor,
     id: number,
     dto: UpdateHostelComplaintDto,
   ) {
-    const before = await this.lookup.complaint(actor.institute_id, id);
+    const before = await this.lookup.complaint(actor, id);
+    await this.lookup.assertWritable(before);
     if (before.status === 'closed') {
       throw new BusinessException(
         'COMPLAINT_CLOSED',
@@ -244,11 +256,12 @@ export class ComplaintsService {
   }
 
   async assign(
-    actor: HostelPlatformUser,
+    actor: HoActor,
     id: number,
     dto: AssignHostelComplaintDto,
   ) {
-    const before = await this.lookup.complaint(actor.institute_id, id);
+    const before = await this.lookup.complaint(actor, id);
+    await this.lookup.assertWritable(before);
     if (before.status === 'closed' || before.status === 'resolved') {
       throw new BusinessException(
         'INVALID_STATE_TRANSITION',
@@ -256,6 +269,9 @@ export class ComplaintsService {
         { status: before.status },
         HttpStatus.CONFLICT,
       );
+    }
+    if (actor.platform) {
+      throw new BusinessException('ASSIGN_NOT_AVAILABLE', 'Giving a complaint to a team member is not available on this sign-in yet.');
     }
     const staff = await this.lookup.staffMember(
       actor.institute_id,
@@ -308,13 +324,14 @@ export class ComplaintsService {
    * at once can't both win.
    */
   async changeStatus(
-    actor: HostelPlatformUser,
+    actor: HoActor,
     id: number,
     to: HostelComplaintStatus,
     notes?: string,
     resolutionNotes?: string,
   ) {
-    const before = await this.lookup.complaint(actor.institute_id, id);
+    const before = await this.lookup.complaint(actor, id);
+    await this.lookup.assertWritable(before);
     assertTransition(COMPLAINT_TRANSITIONS, before.status, to, 'Complaint');
     if (
       to === 'resolved' &&
@@ -407,22 +424,22 @@ export class ComplaintsService {
     return updated;
   }
 
-  resolve(actor: HostelPlatformUser, id: number, resolutionNotes: string) {
+  resolve(actor: HoActor, id: number, resolutionNotes: string) {
     return this.changeStatus(actor, id, 'resolved', undefined, resolutionNotes);
   }
 
-  close(actor: HostelPlatformUser, id: number, notes?: string) {
+  close(actor: HoActor, id: number, notes?: string) {
     return this.changeStatus(actor, id, 'closed', notes);
   }
 
   // ─── Timeline ─────────────────────────────────────────────────────────────
 
   async addUpdate(
-    actor: HostelPlatformUser,
+    actor: HoActor,
     id: number,
     dto: CreateHostelComplaintUpdateDto,
   ) {
-    await this.lookup.complaint(actor.institute_id, id);
+    await this.lookup.assertWritable(await this.lookup.complaint(actor, id));
     const entry = await this.timeline(
       this.prisma,
       id,
@@ -438,8 +455,9 @@ export class ComplaintsService {
     return entry;
   }
 
-  async listUpdates(instituteId: string, id: number) {
-    await this.lookup.complaint(instituteId, id);
+  async listUpdates(who: HoWho, id: number) {
+    const instituteId = instituteOf(who);
+    await this.lookup.complaint(who, id);
     return this.prisma.hostelComplaintUpdate.findMany({
       where: { complaint_id: id },
       orderBy: { updated_at: 'desc' },
@@ -447,8 +465,9 @@ export class ComplaintsService {
   }
 
   /** Only the status/assignment/priority changes from the timeline — the complaint's history. */
-  async history(instituteId: string, id: number) {
-    await this.lookup.complaint(instituteId, id);
+  async history(who: HoWho, id: number) {
+    const instituteId = instituteOf(who);
+    await this.lookup.complaint(who, id);
     return this.prisma.hostelComplaintUpdate.findMany({
       where: { complaint_id: id, status_change: { not: null } },
       orderBy: { updated_at: 'asc' },
