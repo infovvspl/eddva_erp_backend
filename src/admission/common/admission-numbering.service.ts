@@ -3,13 +3,15 @@ import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 
 export type AdmissionSequenceType =
-  'APPLICATION' | 'HALL_TICKET' | 'RECEIPT' | 'ENROLLMENT';
+  'APPLICATION' | 'HALL_TICKET' | 'RECEIPT' | 'ENROLLMENT' | 'FEE_RECEIPT' | 'FEE_REFUND';
 
 const PREFIX: Record<AdmissionSequenceType, string> = {
   APPLICATION: 'APP',
   HALL_TICKET: 'HT',
   RECEIPT: 'RCPT',
   ENROLLMENT: 'ENR',
+  FEE_RECEIPT: 'FRC',
+  FEE_REFUND: 'FRF',
 };
 
 /**

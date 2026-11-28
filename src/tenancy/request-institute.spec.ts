@@ -2,16 +2,18 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { identityOf, isUserProperty } from './request-institute';
 
-/** The 13 module auth islands and the property each one's guard sets (verified against the guards below). */
+/** The 15 module auth islands and the property each one's guard sets (verified against the guards below). */
 const ISLANDS: Record<string, string> = {
   accounts: 'accountsUser',
   admission: 'admissionUser',
   alumni: 'alumniUser',
+  attendance: 'attendanceUser',
   canteen: 'canteenUser',
   'front-office': 'frontOfficeUser',
   hostel: 'hostelUser',
   inventory: 'inventoryUser',
   library: 'libUser',
+  'sales-crm': 'crmUser',
   'sales-purchase': 'salesPurchaseUser',
   sports: 'sportsUser',
   staff: 'staffUser',
@@ -76,7 +78,7 @@ describe('the auth islands keep to the convention the tenant check relies on', (
       }
     });
 
-  it('finds the 13 module JWT guards', () => {
+  it('finds the 15 module JWT guards', () => {
     expect(guards.map((g) => g.module).sort()).toEqual(Object.keys(ISLANDS).sort());
   });
 

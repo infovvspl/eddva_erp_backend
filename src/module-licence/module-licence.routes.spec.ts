@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { AppModule } from '../app.module';
 import { RequirePlatformPermission } from '../platform-auth/require-platform-permission';
 import { collectRoutes, formatRoute } from '../tenancy/testing/unguarded-routes';
-import { EXEMPT_PREFIXES, PREFIX_RULES, classify, prefixOf } from './module-map';
+import { EXEMPT_PREFIXES, PREFIX_RULES, UNCONTRACTED_PREFIXES, classify, prefixOf } from './module-map';
 import { keyModuleMismatches, platformKeyedRoutes } from './testing/route-audit';
 
 // The ERP's PDF service imports puppeteer, which is ESM-only and not needed to read route metadata.
@@ -43,17 +43,20 @@ describe('the real route table and the module licence', () => {
   });
 
   it('the exempt routes are exactly the ones listed in README.md (with the reason there): a new exempt route needs a decision', () => {
-    const actual = classified.filter((x) => x.c.kind === 'exempt').map((x) => formatRoute(x.r));
+    // the uncontracted modules are exempt as whole prefixes (documented by prefix in README.md), not route by route
+    const actual = classified.filter((x) => x.c.kind === 'exempt' && !UNCONTRACTED_PREFIXES.includes(prefixOf(x.r.path))).map((x) => formatRoute(x.r));
     expect(documentedExempt.length).toBeGreaterThan(0);
     expect(actual).toEqual(documentedExempt);
   });
 
   it('gated routes and exempt routes add up to the whole table', () => {
     const gated = classified.filter((x) => x.c.kind === 'gated').length;
-    const exempt = classified.filter((x) => x.c.kind === 'exempt').length;
-    expect(gated + exempt).toBe(routes.length);
+    const exemptAll = classified.filter((x) => x.c.kind === 'exempt');
+    expect(gated + exemptAll.length).toBe(routes.length);
     expect(gated).toBeGreaterThan(1000);
-    // 16 since 23 Nov 2026: + the owner invite (service key) and the ERP set-password page (one-time link); each one is listed in README.md
+    // 16 since 23 Nov 2026: + the owner invite (service key) and the ERP set-password page (one-time link); each one is listed in README.md.
+    // The uncontracted modules (whole prefixes) are counted apart.
+    const exempt = exemptAll.filter((x) => !UNCONTRACTED_PREFIXES.includes(prefixOf(x.r.path))).length;
     expect(exempt).toBeLessThan(20);
   });
 

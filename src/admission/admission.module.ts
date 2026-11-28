@@ -57,6 +57,7 @@ import { ReportsController } from './reports/reports.controller';
 import { ReportsService } from './reports/reports.service';
 import { DashboardController } from './dashboard/dashboard.controller';
 import { DashboardService } from './dashboard/dashboard.service';
+import { STUDENT_FEE_CONTROLLERS, STUDENT_FEE_PROVIDERS } from './student-fees/student-fees.providers';
 
 /**
  * Admission Management — a self-contained island: its own auth (SSO + direct
@@ -88,6 +89,7 @@ import { DashboardService } from './dashboard/dashboard.service';
     DashboardController,
     AdmissionNotificationsController,
     PublicPaymentController,
+    ...STUDENT_FEE_CONTROLLERS,
   ],
   providers: [
     AdmissionAuditService,
@@ -116,6 +118,7 @@ import { DashboardService } from './dashboard/dashboard.service';
     ReportsService,
     DashboardService,
     RazorpayService,
+    ...STUDENT_FEE_PROVIDERS,
   ],
   exports: [DashboardService],
 })

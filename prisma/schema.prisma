@@ -3953,10 +3953,14 @@ model AdmissionAcademicSession {
   updated_at   DateTime               @updatedAt
   deleted_at   DateTime?
 
-  applications   AdmissionApplication[]
-  tests          AdmissionEntranceTest[]
-  merit_lists    AdmissionMeritList[]
-  fee_structures AdmissionFeeStructure[]
+  applications            AdmissionApplication[]
+  tests                   AdmissionEntranceTest[]
+  merit_lists             AdmissionMeritList[]
+  fee_structures          AdmissionFeeStructure[]
+  student_fee_plans       StudentFeeInstallmentPlan[]
+  student_fee_structures  StudentFeeStructure[]
+  student_fee_charges     StudentFeeCharge[]
+  student_fee_concessions StudentFeeConcession[]
 
   @@index([institute_id, status])
   @@index([institute_id, name])
@@ -3965,23 +3969,27 @@ model AdmissionAcademicSession {
 }
 
 model AdmissionProgram {
-  program_id           Int       @id @default(autoincrement())
+  program_id           Int              @id @default(autoincrement())
   institute_id         String
   branch_id         String?
   name                 String
   level                String
-  total_seats          Int       @default(0)
+  total_seats          Int              @default(0)
   eligibility_criteria String?
   created_by           String?
-  created_at           DateTime  @default(now())
-  updated_at           DateTime  @updatedAt
+  created_at           DateTime         @default(now())
+  updated_at           DateTime         @updatedAt
   deleted_at           DateTime?
+  /// Campus this class runs in (optional): the admission module's own campus list. It is NOT the platform branch (branch_id above).
+  campus_id            Int?
+  campus               AdmissionBranch? @relation(fields: [campus_id], references: [branch_id])
 
-  enquiries      AdmissionEnquiry[]
-  applications   AdmissionApplication[]
-  tests          AdmissionEntranceTest[]
-  merit_lists    AdmissionMeritList[]
-  fee_structures AdmissionFeeStructure[]
+  enquiries              AdmissionEnquiry[]
+  applications           AdmissionApplication[]
+  tests                  AdmissionEntranceTest[]
+  merit_lists            AdmissionMeritList[]
+  fee_structures         AdmissionFeeStructure[]
+  student_fee_structures StudentFeeStructure[]
 
   @@index([institute_id, name])
   @@index([institute_id, branch_id])
@@ -4344,25 +4352,32 @@ model AdmissionPayment {
 }
 
 model AdmissionConfirmation {
-  confirmation_id     Int                         @id @default(autoincrement())
-  application_id      Int                         @unique
-  application         AdmissionApplication        @relation(fields: [application_id], references: [application_id])
-  confirmed_date      DateTime
-  enrollment_number   String                      @unique
-  status              AdmissionConfirmationStatus @default(confirmed)
-  confirmed_by        String?
-  cancelled_at        DateTime?
-  cancelled_by        String?
-  cancellation_reason String?
+  confirmation_id         Int                         @id @default(autoincrement())
+  application_id          Int                         @unique
+  application             AdmissionApplication        @relation(fields: [application_id], references: [application_id])
+  confirmed_date          DateTime
+  enrollment_number       String                      @unique
+  status                  AdmissionConfirmationStatus @default(confirmed)
+  confirmed_by            String?
+  cancelled_at            DateTime?
+  cancelled_by            String?
+  cancellation_reason     String?
   /// Reference to the core Student record once the school core system has created it.
-  student_ref         String?
-  student_link_status AdmissionStudentLinkStatus  @default(pending)
+  student_ref             String?
+  student_link_status     AdmissionStudentLinkStatus  @default(pending)
   /// LMS push bookkeeping: attempts so far, last failure, last try.
-  lms_sync_attempts   Int                         @default(0)
-  lms_sync_error      String?
-  lms_last_attempt_at DateTime?
-  created_at          DateTime                    @default(now())
-  updated_at          DateTime                    @updatedAt
+  lms_sync_attempts       Int                         @default(0)
+  lms_sync_error          String?
+  lms_last_attempt_at     DateTime?
+  student_fee_structures  StudentFeeStructure[]
+  student_fee_charges     StudentFeeCharge[]
+  student_fee_concessions StudentFeeConcession[]
+  student_fee_payments    StudentFeePayment[]
+  student_fee_refunds     StudentFeeRefund[]
+  student_fee_orders      StudentFeeOnlineOrder[]
+  parent_links            AdmissionParentStudent[]
+  created_at              DateTime                    @default(now())
+  updated_at              DateTime                    @updatedAt
 
   @@index([status, student_link_status])
   @@map("admission_confirmations")
@@ -6475,4 +6490,1952 @@ model ErpPasswordToken {
 
   @@index([user_id])
   @@map("erp_password_tokens")
+}
+
+// ════════════════════════════════════════════════════════════════════════════
+// Attendance Management — a self-contained island like every other business
+// module: own SSO/JWT, own dynamic RBAC, own roster (students/employees are
+// referenced by `*_ref` strings, never by foreign keys into other modules).
+// ════════════════════════════════════════════════════════════════════════════
+
+enum AttendanceDayStatus {
+  present
+  absent
+  half_day
+  leave
+  holiday
+  week_off
+}
+
+enum AttendanceSource {
+  manual
+  biometric
+  qr
+  system
+  correction
+}
+
+enum AttendanceApprovalStatus {
+  pending
+  approved
+  rejected
+}
+
+enum AttendancePersonType {
+  student
+  employee
+}
+
+enum AttendanceEmployeeType {
+  teacher
+  employee
+}
+
+enum AttendanceRosterStatus {
+  active
+  inactive
+}
+
+enum AttendanceLeaveStatus {
+  pending
+  approved
+  rejected
+  cancelled
+}
+
+enum AttendanceCorrectionStatus {
+  pending
+  approved
+  rejected
+}
+
+enum AttendanceHolidayScope {
+  all
+  students
+  staff
+}
+
+enum AttendancePunchDirection {
+  in
+  out
+  auto
+}
+
+enum AttendanceNotificationStatus {
+  queued
+  sent
+  failed
+}
+
+model AttendanceDynamicRole {
+  role_id      Int      @id @default(autoincrement())
+  institute_id String
+  name         String
+  description  String?
+  permissions  Json     @default("[]")
+  created_at   DateTime @default(now())
+  updated_at   DateTime @updatedAt
+
+  user_roles AttendanceUserDynamicRole[]
+
+  @@unique([institute_id, name])
+  @@map("attendance_dynamic_roles")
+}
+
+model AttendanceUserDynamicRole {
+  id            Int                   @id @default(autoincrement())
+  institute_id  String
+  eddva_user_id String
+  user_name     String
+  user_email    String?
+  username      String
+  password_hash String
+  is_active     Boolean               @default(true)
+  role_id       Int
+  assigned_at   DateTime              @default(now())
+  role          AttendanceDynamicRole @relation(fields: [role_id], references: [role_id], onDelete: Cascade)
+
+  @@unique([institute_id, eddva_user_id])
+  @@unique([institute_id, username])
+  @@map("attendance_user_dynamic_roles")
+}
+
+model AttendanceSsoSession {
+  session_id    Int      @id @default(autoincrement())
+  institute_id  String
+  eddva_user_id String
+  user_name     String
+  user_email    String?
+  user_role     String
+  token_hash    String   @unique
+  expires_at    DateTime
+  created_at    DateTime @default(now())
+
+  @@map("attendance_sso_sessions")
+}
+
+model AttendancePermission {
+  permission_id Int      @id @default(autoincrement())
+  key           String   @unique
+  resource      String
+  action        String
+  name          String
+  category      String
+  description   String?
+  is_system     Boolean  @default(true)
+  is_active     Boolean  @default(true)
+  created_at    DateTime @default(now())
+  updated_at    DateTime @updatedAt
+
+  @@map("attendance_permissions_catalog")
+}
+
+/// DB-logged notification outbox — same "log only" convention as every other module.
+model AttendanceNotification {
+  notification_id Int                          @id @default(autoincrement())
+  institute_id    String
+  entity_type     String
+  entity_id       Int
+  event_type      String
+  channel         String                       @default("in_app")
+  recipient       String?
+  message         String?
+  status          AttendanceNotificationStatus @default(queued)
+  sent_at         DateTime?
+  created_at      DateTime                     @default(now())
+
+  @@index([institute_id, event_type])
+  @@index([entity_type, entity_id])
+  @@map("attendance_notifications")
+}
+
+/// One row per institute: school-day timings and the rules that turn punches into a status.
+model AttendanceSetting {
+  setting_id                   Int      @id @default(autoincrement())
+  institute_id                 String   @unique
+  timezone                     String   @default("Asia/Kolkata")
+  student_start_time           String   @default("09:00")
+  student_end_time             String   @default("15:00")
+  student_late_grace_minutes   Int      @default(15)
+  student_early_grace_minutes  Int      @default(15)
+  /// Worked at least this long → present; at least the half-day minimum → half_day; otherwise absent.
+  student_full_day_min_minutes Int      @default(300)
+  student_half_day_min_minutes Int      @default(150)
+  /// When on, manual marks by users without `approve` stay pending until approved.
+  require_approval             Boolean  @default(false)
+  /// When on, the nightly sweep marks anyone without a record absent.
+  auto_mark_absent             Boolean  @default(false)
+  low_attendance_threshold     Decimal  @default(75) @db.Decimal(5, 2)
+  /// A biometric device silent for longer than this is shown as offline.
+  device_offline_after_minutes Int      @default(15)
+  created_at                   DateTime @default(now())
+  updated_at                   DateTime @updatedAt
+
+  @@map("attendance_settings")
+}
+
+model AttendanceBranch {
+  branch_id    Int      @id @default(autoincrement())
+  institute_id String
+  name         String
+  code         String
+  address      String?
+  is_active    Boolean  @default(true)
+  created_at   DateTime @default(now())
+  updated_at   DateTime @updatedAt
+
+  classes   AttendanceClass[]
+  employees AttendanceEmployee[]
+  devices   AttendanceBiometricDevice[]
+
+  @@unique([institute_id, code])
+  @@index([institute_id])
+  @@map("attendance_branches")
+}
+
+model AttendanceClass {
+  class_id      Int      @id @default(autoincrement())
+  institute_id  String
+  branch_id     Int
+  name          String
+  academic_year String
+  created_at    DateTime @default(now())
+  updated_at    DateTime @updatedAt
+
+  branch   AttendanceBranch    @relation(fields: [branch_id], references: [branch_id])
+  sections AttendanceSection[]
+
+  @@unique([institute_id, branch_id, name, academic_year])
+  @@index([institute_id, academic_year])
+  @@map("attendance_classes")
+}
+
+model AttendanceSection {
+  section_id   Int      @id @default(autoincrement())
+  institute_id String
+  class_id     Int
+  name         String
+  created_at   DateTime @default(now())
+  updated_at   DateTime @updatedAt
+
+  class           AttendanceClass           @relation(fields: [class_id], references: [class_id])
+  students        AttendanceStudent[]
+  student_records AttendanceStudentRecord[]
+
+  @@unique([class_id, name])
+  @@index([institute_id])
+  @@map("attendance_sections")
+}
+
+model AttendanceSubject {
+  subject_id   Int      @id @default(autoincrement())
+  institute_id String
+  name         String
+  code         String
+  is_active    Boolean  @default(true)
+  created_at   DateTime @default(now())
+  updated_at   DateTime @updatedAt
+
+  student_records AttendanceStudentRecord[]
+
+  @@unique([institute_id, code])
+  @@index([institute_id])
+  @@map("attendance_subjects")
+}
+
+/// Student roster for this module. `student_ref` optionally links to the student's id elsewhere (LMS / fees).
+model AttendanceStudent {
+  student_id     Int                    @id @default(autoincrement())
+  institute_id   String
+  section_id     Int
+  student_ref    String?
+  admission_no   String
+  name           String
+  roll_no        String?
+  gender         String?
+  guardian_name  String?
+  guardian_phone String?
+  biometric_id   String?
+  qr_token       String                 @unique
+  status         AttendanceRosterStatus @default(active)
+  created_at     DateTime               @default(now())
+  updated_at     DateTime               @updatedAt
+
+  section     AttendanceSection          @relation(fields: [section_id], references: [section_id])
+  records     AttendanceStudentRecord[]
+  leaves      AttendanceLeave[]
+  corrections AttendanceCorrection[]
+  punches     AttendanceBiometricPunch[]
+
+  @@unique([institute_id, admission_no])
+  @@unique([institute_id, biometric_id])
+  @@index([institute_id, section_id])
+  @@index([institute_id, name])
+  @@map("attendance_students")
+}
+
+model AttendanceEmployee {
+  employee_id   Int                    @id @default(autoincrement())
+  institute_id  String
+  branch_id     Int
+  employee_code String
+  employee_type AttendanceEmployeeType @default(employee)
+  name          String
+  department    String?
+  designation   String?
+  email         String?
+  phone         String?
+  staff_ref     String?
+  biometric_id  String?
+  status        AttendanceRosterStatus @default(active)
+  created_at    DateTime               @default(now())
+  updated_at    DateTime               @updatedAt
+
+  branch      AttendanceBranch            @relation(fields: [branch_id], references: [branch_id])
+  assignments AttendanceShiftAssignment[]
+  records     AttendanceStaffRecord[]
+  leaves      AttendanceLeave[]
+  corrections AttendanceCorrection[]
+  punches     AttendanceBiometricPunch[]
+
+  @@unique([institute_id, employee_code])
+  @@unique([institute_id, biometric_id])
+  @@index([institute_id, branch_id])
+  @@index([institute_id, employee_type])
+  @@map("attendance_employees")
+}
+
+model AttendanceShift {
+  shift_id               Int      @id @default(autoincrement())
+  institute_id           String
+  name                   String
+  start_time             String
+  end_time               String
+  late_grace_minutes     Int      @default(10)
+  early_grace_minutes    Int      @default(10)
+  full_day_min_minutes   Int      @default(420)
+  half_day_min_minutes   Int      @default(210)
+  /// Time worked beyond the scheduled shift length (plus this threshold) counts as overtime.
+  overtime_after_minutes Int      @default(30)
+  is_active              Boolean  @default(true)
+  created_at             DateTime @default(now())
+  updated_at             DateTime @updatedAt
+
+  assignments AttendanceShiftAssignment[]
+  records     AttendanceStaffRecord[]
+
+  @@unique([institute_id, name])
+  @@index([institute_id])
+  @@map("attendance_shifts")
+}
+
+model AttendanceShiftAssignment {
+  assignment_id  Int       @id @default(autoincrement())
+  institute_id   String
+  employee_id    Int
+  shift_id       Int
+  effective_from DateTime  @db.Date
+  effective_to   DateTime? @db.Date
+  created_by     String?
+  created_at     DateTime  @default(now())
+
+  employee AttendanceEmployee @relation(fields: [employee_id], references: [employee_id])
+  shift    AttendanceShift    @relation(fields: [shift_id], references: [shift_id])
+
+  @@index([employee_id, effective_from])
+  @@index([institute_id])
+  @@map("attendance_shift_assignments")
+}
+
+/// Weekly working-day pattern. `off_weeks` lists the weeks of the month (1-5) on which the day is off
+/// (e.g. Saturday with [2, 4] = second and fourth Saturdays off).
+model AttendanceWorkingDay {
+  id           Int      @id @default(autoincrement())
+  institute_id String
+  day_of_week  Int
+  is_working   Boolean  @default(true)
+  half_day     Boolean  @default(false)
+  off_weeks    Int[]    @default([])
+  updated_at   DateTime @updatedAt
+
+  @@unique([institute_id, day_of_week])
+  @@map("attendance_working_days")
+}
+
+model AttendanceHoliday {
+  holiday_id   Int                    @id @default(autoincrement())
+  institute_id String
+  holiday_date DateTime               @db.Date
+  name         String
+  scope        AttendanceHolidayScope @default(all)
+  created_at   DateTime               @default(now())
+
+  @@unique([institute_id, holiday_date, scope])
+  @@index([institute_id, holiday_date])
+  @@map("attendance_holidays")
+}
+
+/// Daily (subject_key = 0) or subject-wise (subject_key = subject_id) student attendance.
+model AttendanceStudentRecord {
+  record_id               Int                      @id @default(autoincrement())
+  institute_id            String
+  student_id              Int
+  section_id              Int
+  subject_id              Int?
+  subject_key             Int                      @default(0)
+  attendance_date         DateTime                 @db.Date
+  status                  AttendanceDayStatus
+  check_in_at             DateTime?
+  check_out_at            DateTime?
+  worked_minutes          Int?
+  late_minutes            Int                      @default(0)
+  early_departure_minutes Int                      @default(0)
+  source                  AttendanceSource         @default(manual)
+  approval_status         AttendanceApprovalStatus @default(approved)
+  remarks                 String?
+  marked_by               String?
+  approved_by             String?
+  approved_at             DateTime?
+  created_at              DateTime                 @default(now())
+  updated_at              DateTime                 @updatedAt
+
+  student AttendanceStudent  @relation(fields: [student_id], references: [student_id])
+  section AttendanceSection  @relation(fields: [section_id], references: [section_id])
+  subject AttendanceSubject? @relation(fields: [subject_id], references: [subject_id])
+
+  @@unique([student_id, attendance_date, subject_key])
+  @@index([institute_id, attendance_date])
+  @@index([section_id, attendance_date])
+  @@index([institute_id, approval_status])
+  @@map("attendance_student_records")
+}
+
+model AttendanceStaffRecord {
+  record_id               Int                      @id @default(autoincrement())
+  institute_id            String
+  employee_id             Int
+  shift_id                Int?
+  attendance_date         DateTime                 @db.Date
+  status                  AttendanceDayStatus
+  check_in_at             DateTime?
+  check_out_at            DateTime?
+  worked_minutes          Int?
+  late_minutes            Int                      @default(0)
+  early_departure_minutes Int                      @default(0)
+  overtime_minutes        Int                      @default(0)
+  source                  AttendanceSource         @default(manual)
+  approval_status         AttendanceApprovalStatus @default(approved)
+  remarks                 String?
+  marked_by               String?
+  approved_by             String?
+  approved_at             DateTime?
+  created_at              DateTime                 @default(now())
+  updated_at              DateTime                 @updatedAt
+
+  employee AttendanceEmployee @relation(fields: [employee_id], references: [employee_id])
+  shift    AttendanceShift?   @relation(fields: [shift_id], references: [shift_id])
+
+  @@unique([employee_id, attendance_date])
+  @@index([institute_id, attendance_date])
+  @@index([institute_id, approval_status])
+  @@map("attendance_staff_records")
+}
+
+/// Leave request for a student or an employee (exactly one of student_id / employee_id is set).
+/// An approved leave turns an unmarked day into a `leave` status.
+model AttendanceLeave {
+  leave_id      Int                   @id @default(autoincrement())
+  institute_id  String
+  person_type   AttendancePersonType
+  student_id    Int?
+  employee_id   Int?
+  from_date     DateTime              @db.Date
+  to_date       DateTime              @db.Date
+  reason        String?
+  status        AttendanceLeaveStatus @default(pending)
+  applied_by    String?
+  decided_by    String?
+  decided_at    DateTime?
+  decision_note String?
+  created_at    DateTime              @default(now())
+  updated_at    DateTime              @updatedAt
+
+  student  AttendanceStudent?  @relation(fields: [student_id], references: [student_id])
+  employee AttendanceEmployee? @relation(fields: [employee_id], references: [employee_id])
+
+  @@index([institute_id, status])
+  @@index([student_id, from_date])
+  @@index([employee_id, from_date])
+  @@map("attendance_leaves")
+}
+
+/// A request to change an already-marked (or missing) attendance row; applied only on approval.
+model AttendanceCorrection {
+  correction_id       Int                        @id @default(autoincrement())
+  institute_id        String
+  person_type         AttendancePersonType
+  student_id          Int?
+  employee_id         Int?
+  attendance_date     DateTime                   @db.Date
+  subject_key         Int                        @default(0)
+  requested_status    AttendanceDayStatus
+  requested_check_in  DateTime?
+  requested_check_out DateTime?
+  reason              String
+  status              AttendanceCorrectionStatus @default(pending)
+  requested_by        String?
+  decided_by          String?
+  decided_at          DateTime?
+  decision_note       String?
+  applied_record_id   Int?
+  created_at          DateTime                   @default(now())
+  updated_at          DateTime                   @updatedAt
+
+  student  AttendanceStudent?  @relation(fields: [student_id], references: [student_id])
+  employee AttendanceEmployee? @relation(fields: [employee_id], references: [employee_id])
+
+  @@index([institute_id, status])
+  @@index([student_id, attendance_date])
+  @@index([employee_id, attendance_date])
+  @@map("attendance_corrections")
+}
+
+model AttendanceBiometricDevice {
+  device_id     Int       @id @default(autoincrement())
+  institute_id  String
+  branch_id     Int?
+  name          String
+  serial_number String    @unique
+  location      String?
+  /// sha256 of the device API key; the raw key is shown once at creation / rotation.
+  key_hash      String    @unique
+  is_active     Boolean   @default(true)
+  last_seen_at  DateTime?
+  created_at    DateTime  @default(now())
+  updated_at    DateTime  @updatedAt
+
+  branch    AttendanceBranch?          @relation(fields: [branch_id], references: [branch_id])
+  punches   AttendanceBiometricPunch[]
+  sync_logs AttendanceSyncLog[]
+
+  @@index([institute_id])
+  @@map("attendance_biometric_devices")
+}
+
+/// Raw device punch log. Idempotent on (device, biometric id, time) so a device re-sending a batch is harmless.
+model AttendanceBiometricPunch {
+  punch_id     Int                      @id @default(autoincrement())
+  institute_id String
+  device_id    Int
+  biometric_id String
+  punched_at   DateTime
+  direction    AttendancePunchDirection @default(auto)
+  person_type  AttendancePersonType?
+  student_id   Int?
+  employee_id  Int?
+  processed    Boolean                  @default(false)
+  process_note String?
+  /// The sync batch that delivered this punch.
+  sync_id      Int?
+  /// True when it reached the server well after it happened (the device was offline).
+  is_delayed   Boolean                  @default(false)
+  created_at   DateTime                 @default(now())
+
+  device   AttendanceBiometricDevice @relation(fields: [device_id], references: [device_id])
+  sync     AttendanceSyncLog?        @relation(fields: [sync_id], references: [sync_id])
+  student  AttendanceStudent?        @relation(fields: [student_id], references: [student_id])
+  employee AttendanceEmployee?       @relation(fields: [employee_id], references: [employee_id])
+
+  @@unique([device_id, biometric_id, punched_at])
+  @@index([institute_id, processed])
+  @@index([institute_id, punched_at])
+  @@map("attendance_biometric_punches")
+}
+
+enum AttendanceSyncStatus {
+  success
+  partial
+  failed
+}
+
+/// One row per batch a device pushed — including failed ones — so administrators can see
+/// what synchronised, what was a duplicate, what was rejected, and what arrived late.
+model AttendanceSyncLog {
+  sync_id         Int                  @id @default(autoincrement())
+  institute_id    String
+  device_id       Int
+  /// Optional id the device gives each batch; a repeated id replays the original result.
+  batch_id        String?
+  received_at     DateTime             @default(now())
+  total_count     Int                  @default(0)
+  accepted_count  Int                  @default(0)
+  duplicate_count Int                  @default(0)
+  matched_count   Int                  @default(0)
+  unmatched_count Int                  @default(0)
+  rejected_count  Int                  @default(0)
+  delayed_count   Int                  @default(0)
+  oldest_punch_at DateTime?
+  newest_punch_at DateTime?
+  status          AttendanceSyncStatus @default(failed)
+  error_summary   String?
+  errors          Json?
+
+  device  AttendanceBiometricDevice  @relation(fields: [device_id], references: [device_id])
+  punches AttendanceBiometricPunch[]
+
+  @@unique([device_id, batch_id])
+  @@index([institute_id, received_at])
+  @@index([device_id, received_at])
+  @@index([institute_id, status])
+  @@map("attendance_sync_logs")
+}
+
+// ════════════════════════════════════════════════════════════════════════════
+// Admission → Student Fee Management
+// Enrolled students (AdmissionConfirmation) are charged fees per academic year
+// (AdmissionAcademicSession). A charge's payable amount is its demand plus any
+// non-voided adjustments (concession / scholarship / late fee / manual); what
+// has been paid is the sum of its allocations (payments positive, refunds
+// negative). Nothing is stored as a running balance — it is always derived.
+// ════════════════════════════════════════════════════════════════════════════
+
+enum StudentFeeCategoryType {
+  tuition
+  admission
+  examination
+  transportation
+  hostel
+  library
+  activity
+  miscellaneous
+}
+
+enum StudentFeeScope {
+  branch
+  class
+  student
+}
+
+enum StudentFeeChargeStatus {
+  open
+  cancelled
+}
+
+enum StudentFeeAdjustmentType {
+  concession
+  scholarship
+  late_fee
+  adjustment
+}
+
+enum StudentFeeConcessionKind {
+  concession
+  scholarship
+}
+
+enum StudentFeeConcessionMode {
+  percent
+  amount
+}
+
+enum StudentFeeApprovalStatus {
+  pending
+  approved
+  rejected
+  revoked
+}
+
+enum StudentFeeLateType {
+  flat
+  per_day
+  percent
+}
+
+enum StudentFeePayMode {
+  cash
+  upi
+  credit_card
+  debit_card
+  net_banking
+  cheque
+  bank_transfer
+  online
+}
+
+enum StudentFeeChannel {
+  offline
+  online
+}
+
+enum StudentFeeRefundStatus {
+  requested
+  processed
+  rejected
+}
+
+enum StudentFeeOrderStatus {
+  created
+  paid
+  failed
+}
+
+/// A school campus/branch. Programs (classes) belong to at most one branch.
+model AdmissionBranch {
+  branch_id    Int      @id @default(autoincrement())
+  institute_id String
+  name         String
+  code         String?
+  address      String?
+  is_active    Boolean  @default(true)
+  created_by   String?
+  created_at   DateTime @default(now())
+  updated_at   DateTime @updatedAt
+
+  programs       AdmissionProgram[]
+  fee_structures StudentFeeStructure[]
+
+  @@unique([institute_id, name])
+  @@index([institute_id, is_active])
+  @@map("admission_branches")
+}
+
+model StudentFeeCategory {
+  category_id  Int                    @id @default(autoincrement())
+  institute_id String
+  name         String
+  code         String
+  type         StudentFeeCategoryType @default(tuition)
+  description  String?
+  is_active    Boolean                @default(true)
+  created_by   String?
+  created_at   DateTime               @default(now())
+  updated_at   DateTime               @updatedAt
+
+  structures  StudentFeeStructure[]
+  charges     StudentFeeCharge[]
+  concessions StudentFeeConcession[]
+
+  @@unique([institute_id, code])
+  @@index([institute_id, type])
+  @@map("student_fee_categories")
+}
+
+/// How a fee is split over the year. Percentages of the plan's items sum to 100.
+model StudentFeeInstallmentPlan {
+  plan_id      Int                      @id @default(autoincrement())
+  institute_id String
+  session_id   Int
+  session      AdmissionAcademicSession @relation(fields: [session_id], references: [session_id])
+  name         String
+  description  String?
+  is_active    Boolean                  @default(true)
+  created_by   String?
+  created_at   DateTime                 @default(now())
+  updated_at   DateTime                 @updatedAt
+
+  items      StudentFeeInstallmentItem[]
+  structures StudentFeeStructure[]
+
+  @@unique([institute_id, session_id, name])
+  @@index([institute_id, session_id])
+  @@map("student_fee_installment_plans")
+}
+
+model StudentFeeInstallmentItem {
+  item_id        Int                       @id @default(autoincrement())
+  plan_id        Int
+  plan           StudentFeeInstallmentPlan @relation(fields: [plan_id], references: [plan_id], onDelete: Cascade)
+  installment_no Int
+  label          String
+  percentage     Decimal                   @db.Decimal(5, 2)
+  due_date       DateTime                  @db.Date
+
+  @@unique([plan_id, installment_no])
+  @@map("student_fee_installment_items")
+}
+
+/// One fee line: "this category costs this much" for a branch, a class
+/// (program) or a single student, in one academic year. The most specific
+/// scope wins per category (student > class > branch).
+model StudentFeeStructure {
+  structure_id        Int                        @id @default(autoincrement())
+  institute_id        String
+  session_id          Int
+  session             AdmissionAcademicSession   @relation(fields: [session_id], references: [session_id])
+  scope               StudentFeeScope
+  /// 'branch:<id>' | 'class:<id>' | 'student:<id>' — lets one unique index cover every scope.
+  scope_key           String
+  branch_id           Int?
+  branch              AdmissionBranch?           @relation(fields: [branch_id], references: [branch_id])
+  program_id          Int?
+  program             AdmissionProgram?          @relation(fields: [program_id], references: [program_id])
+  confirmation_id     Int?
+  confirmation        AdmissionConfirmation?     @relation(fields: [confirmation_id], references: [confirmation_id])
+  category_id         Int
+  category            StudentFeeCategory         @relation(fields: [category_id], references: [category_id])
+  amount              Decimal                    @db.Decimal(12, 2)
+  /// Due date when the fee is charged in one go (no installment plan).
+  due_date            DateTime                   @db.Date
+  installment_plan_id Int?
+  installment_plan    StudentFeeInstallmentPlan? @relation(fields: [installment_plan_id], references: [plan_id])
+  notes               String?
+  is_active           Boolean                    @default(true)
+  created_by          String?
+  created_at          DateTime                   @default(now())
+  updated_at          DateTime                   @updatedAt
+
+  charges StudentFeeCharge[]
+
+  @@unique([institute_id, session_id, scope_key, category_id])
+  @@index([institute_id, session_id, is_active])
+  @@map("student_fee_structures")
+}
+
+/// A demand raised on one student. Immutable amount; changes are adjustments.
+model StudentFeeCharge {
+  charge_id       Int                      @id @default(autoincrement())
+  institute_id    String
+  confirmation_id Int
+  confirmation    AdmissionConfirmation    @relation(fields: [confirmation_id], references: [confirmation_id])
+  session_id      Int
+  session         AdmissionAcademicSession @relation(fields: [session_id], references: [session_id])
+  category_id     Int
+  category        StudentFeeCategory       @relation(fields: [category_id], references: [category_id])
+  structure_id    Int?
+  structure       StudentFeeStructure?     @relation(fields: [structure_id], references: [structure_id], onDelete: SetNull)
+  /// Generated charges: 'cat:<category>:<installment>' (so re-running generation never duplicates); one-off charges: 'adhoc:<uuid>'.
+  source_key      String
+  installment_no  Int                      @default(0)
+  label           String
+  amount          Decimal                  @db.Decimal(12, 2)
+  due_date        DateTime                 @db.Date
+  status          StudentFeeChargeStatus   @default(open)
+  late_fee_waived Boolean                  @default(false)
+  created_by      String?
+  created_at      DateTime                 @default(now())
+  updated_at      DateTime                 @updatedAt
+
+  adjustments StudentFeeAdjustment[]
+  allocations StudentFeeAllocation[]
+  reminders   StudentFeeReminderLog[]
+
+  @@unique([confirmation_id, session_id, source_key])
+  @@index([institute_id, due_date])
+  @@index([institute_id, session_id, status])
+  @@index([confirmation_id])
+  @@map("student_fee_charges")
+}
+
+/// Signed change to a charge's payable amount: negative reduces it (concession,
+/// scholarship, credit), positive increases it (late fee, debit). Voided rows
+/// are kept for the audit trail but ignored in every total.
+model StudentFeeAdjustment {
+  adjustment_id   Int                      @id @default(autoincrement())
+  institute_id    String
+  confirmation_id Int
+  charge_id       Int
+  charge          StudentFeeCharge         @relation(fields: [charge_id], references: [charge_id])
+  type            StudentFeeAdjustmentType
+  amount          Decimal                  @db.Decimal(12, 2)
+  reason          String?
+  concession_id   Int?
+  concession      StudentFeeConcession?    @relation(fields: [concession_id], references: [concession_id])
+  voided_at       DateTime?
+  voided_by       String?
+  created_by      String?
+  created_at      DateTime                 @default(now())
+
+  @@index([charge_id])
+  @@index([institute_id, type])
+  @@index([concession_id])
+  @@map("student_fee_adjustments")
+}
+
+model StudentFeeConcession {
+  concession_id   Int                      @id @default(autoincrement())
+  institute_id    String
+  confirmation_id Int
+  confirmation    AdmissionConfirmation    @relation(fields: [confirmation_id], references: [confirmation_id])
+  session_id      Int
+  session         AdmissionAcademicSession @relation(fields: [session_id], references: [session_id])
+  kind            StudentFeeConcessionKind
+  name            String
+  /// Limits the discount to one fee category; null = every charge in the year.
+  category_id     Int?
+  category        StudentFeeCategory?      @relation(fields: [category_id], references: [category_id])
+  mode            StudentFeeConcessionMode
+  value           Decimal                  @db.Decimal(12, 2)
+  reason          String?
+  status          StudentFeeApprovalStatus @default(pending)
+  requested_by    String?
+  requested_at    DateTime                 @default(now())
+  decided_by      String?
+  decided_at      DateTime?
+  decision_note   String?
+  updated_at      DateTime                 @updatedAt
+
+  adjustments StudentFeeAdjustment[]
+
+  @@index([institute_id, status])
+  @@index([confirmation_id, session_id])
+  @@map("student_fee_concessions")
+}
+
+model StudentFeePayment {
+  payment_id         Int                   @id @default(autoincrement())
+  institute_id       String
+  confirmation_id    Int
+  confirmation       AdmissionConfirmation @relation(fields: [confirmation_id], references: [confirmation_id])
+  receipt_number     String                @unique
+  amount             Decimal               @db.Decimal(12, 2)
+  /// Money received that could not be matched to a charge (e.g. an online payment that raced an offline one). Refundable.
+  unallocated_amount Decimal               @default(0) @db.Decimal(12, 2)
+  payment_date       DateTime              @db.Date
+  mode               StudentFeePayMode
+  channel            StudentFeeChannel     @default(offline)
+  transaction_ref    String?
+  gateway_order_id   String?
+  gateway_payment_id String?               @unique
+  idempotency_key    String?
+  remarks            String?
+  collected_by       String?
+  collected_by_name  String?
+  created_at         DateTime              @default(now())
+
+  allocations StudentFeeAllocation[]
+  refunds     StudentFeeRefund[]
+
+  @@unique([confirmation_id, idempotency_key])
+  @@index([institute_id, payment_date])
+  @@index([confirmation_id])
+  @@map("student_fee_payments")
+}
+
+/// Amount of a payment applied to a charge (positive), or of a refund taken
+/// back off it (negative). Exactly one of payment_id / refund_id is set.
+model StudentFeeAllocation {
+  allocation_id Int                @id @default(autoincrement())
+  institute_id  String
+  charge_id     Int
+  charge        StudentFeeCharge   @relation(fields: [charge_id], references: [charge_id])
+  payment_id    Int?
+  payment       StudentFeePayment? @relation(fields: [payment_id], references: [payment_id])
+  refund_id     Int?
+  refund        StudentFeeRefund?  @relation(fields: [refund_id], references: [refund_id])
+  amount        Decimal            @db.Decimal(12, 2)
+  created_at    DateTime           @default(now())
+
+  @@index([charge_id])
+  @@index([payment_id])
+  @@index([refund_id])
+  @@map("student_fee_allocations")
+}
+
+model StudentFeeRefund {
+  refund_id       Int                    @id @default(autoincrement())
+  institute_id    String
+  confirmation_id Int
+  confirmation    AdmissionConfirmation  @relation(fields: [confirmation_id], references: [confirmation_id])
+  payment_id      Int
+  payment         StudentFeePayment      @relation(fields: [payment_id], references: [payment_id])
+  amount          Decimal                @db.Decimal(12, 2)
+  reason          String
+  mode            StudentFeePayMode
+  status          StudentFeeRefundStatus @default(requested)
+  refund_number   String?                @unique
+  transaction_ref String?
+  requested_by    String?
+  requested_at    DateTime               @default(now())
+  decided_by      String?
+  decided_at      DateTime?
+  decision_note   String?
+  updated_at      DateTime               @updatedAt
+
+  allocations StudentFeeAllocation[]
+
+  @@index([institute_id, status])
+  @@index([payment_id])
+  @@map("student_fee_refunds")
+}
+
+/// A gateway order created for a parent's online payment, remembered so the
+/// verified payment is applied to exactly the charges the parent chose.
+model StudentFeeOnlineOrder {
+  order_id         Int                   @id @default(autoincrement())
+  institute_id     String
+  confirmation_id  Int
+  confirmation     AdmissionConfirmation @relation(fields: [confirmation_id], references: [confirmation_id])
+  gateway_order_id String                @unique
+  amount           Decimal               @db.Decimal(12, 2)
+  /// [{ charge_id, amount }] chosen at checkout.
+  plan             Json
+  status           StudentFeeOrderStatus @default(created)
+  payment_id       Int?
+  created_by       String?
+  created_at       DateTime              @default(now())
+  paid_at          DateTime?
+
+  @@index([confirmation_id, status])
+  @@map("student_fee_online_orders")
+}
+
+model StudentFeeSettings {
+  institute_id           String             @id
+  late_fee_enabled       Boolean            @default(false)
+  late_fee_type          StudentFeeLateType @default(flat)
+  late_fee_value         Decimal            @default(0) @db.Decimal(12, 2)
+  /// Days after the due date before a late fee starts.
+  late_fee_grace_days    Int                @default(0)
+  /// Upper limit on the late fee of one charge; null = no limit.
+  late_fee_cap           Decimal?           @db.Decimal(12, 2)
+  allow_partial_payment  Boolean            @default(true)
+  allow_online_payment   Boolean            @default(true)
+  /// Smallest amount a parent can pay online in one go (the full due is always allowed).
+  min_online_amount      Decimal            @default(1) @db.Decimal(12, 2)
+  /// Reminders go out this many days before a due date…
+  reminder_days_before   Int[]              @default([7, 1])
+  /// …on the due date itself, and then every N days while overdue (0 = never).
+  overdue_reminder_every Int                @default(7)
+  receipt_header         String?
+  receipt_footer         String?
+  updated_by             String?
+  created_at             DateTime           @default(now())
+  updated_at             DateTime           @updatedAt
+
+  @@map("student_fee_settings")
+}
+
+/// De-duplicates reminders: one row per (charge, reminder kind).
+model StudentFeeReminderLog {
+  reminder_id  Int              @id @default(autoincrement())
+  institute_id String
+  charge_id    Int
+  charge       StudentFeeCharge @relation(fields: [charge_id], references: [charge_id], onDelete: Cascade)
+  kind         String
+  sent_on      DateTime         @db.Date
+  created_at   DateTime         @default(now())
+
+  @@unique([charge_id, kind])
+  @@index([institute_id, sent_on])
+  @@map("student_fee_reminder_logs")
+}
+
+/// A parent / guardian login for the fee portal. Not a staff user and has no
+/// Admission permissions: its tokens are signed with a different key, so they
+/// can never pass a staff guard.
+model AdmissionParentAccount {
+  parent_id            Int       @id @default(autoincrement())
+  institute_id         String
+  username             String
+  name                 String
+  phone                String?
+  email                String?
+  password_hash        String
+  must_change_password Boolean   @default(true)
+  is_active            Boolean   @default(true)
+  failed_attempts      Int       @default(0)
+  locked_until         DateTime?
+  last_login_at        DateTime?
+  created_by           String?
+  created_at           DateTime  @default(now())
+  updated_at           DateTime  @updatedAt
+
+  students AdmissionParentStudent[]
+
+  @@unique([institute_id, username])
+  @@index([institute_id, is_active])
+  @@map("admission_parent_accounts")
+}
+
+model AdmissionParentStudent {
+  id              Int                    @id @default(autoincrement())
+  parent_id       Int
+  parent          AdmissionParentAccount @relation(fields: [parent_id], references: [parent_id], onDelete: Cascade)
+  confirmation_id Int
+  confirmation    AdmissionConfirmation  @relation(fields: [confirmation_id], references: [confirmation_id])
+  created_at      DateTime               @default(now())
+
+  @@unique([parent_id, confirmation_id])
+  @@index([confirmation_id])
+  @@map("admission_parent_students")
+}
+
+// ════ Sales Tracking & CRM — own auth / RBAC / notification outbox (same shape as every other island)
+model CrmDynamicRole {
+  role_id      Int      @id @default(autoincrement())
+  institute_id String
+  name         String
+  description  String?
+  permissions  Json     @default("[]")
+  created_at   DateTime @default(now())
+  updated_at   DateTime @updatedAt
+
+  user_roles CrmUserDynamicRole[]
+
+  @@unique([institute_id, name])
+  @@map("crm_dynamic_roles")
+}
+
+model CrmUserDynamicRole {
+  id            Int            @id @default(autoincrement())
+  institute_id  String
+  eddva_user_id String
+  user_name     String
+  user_email    String?
+  username      String
+  password_hash String
+  is_active     Boolean        @default(true)
+  role_id       Int
+  assigned_at   DateTime       @default(now())
+  role          CrmDynamicRole @relation(fields: [role_id], references: [role_id], onDelete: Cascade)
+
+  @@unique([institute_id, eddva_user_id])
+  @@unique([institute_id, username])
+  @@map("crm_user_dynamic_roles")
+}
+
+model CrmSsoSession {
+  session_id    Int      @id @default(autoincrement())
+  institute_id  String
+  eddva_user_id String
+  user_name     String
+  user_email    String?
+  user_role     String
+  token_hash    String   @unique
+  expires_at    DateTime
+  created_at    DateTime @default(now())
+
+  @@map("crm_sso_sessions")
+}
+
+model CrmPermission {
+  permission_id Int      @id @default(autoincrement())
+  key           String   @unique
+  resource      String
+  action        String
+  name          String
+  category      String
+  description   String?
+  is_system     Boolean  @default(true)
+  is_active     Boolean  @default(true)
+  created_at    DateTime @default(now())
+  updated_at    DateTime @updatedAt
+
+  @@map("crm_permissions_catalog")
+}
+
+/// DB-logged notification outbox — same "log only" convention as every other module.
+model CrmNotification {
+  notification_id Int                   @id @default(autoincrement())
+  institute_id    String
+  entity_type     String
+  entity_id       Int
+  event_type      String
+  channel         String                @default("in_app")
+  recipient       String?
+  message         String?
+  status          CrmNotificationStatus @default(queued)
+  sent_at         DateTime?
+  read_at         DateTime?
+  created_at      DateTime              @default(now())
+
+  @@index([institute_id, event_type])
+  @@index([institute_id, recipient, created_at])
+  @@index([entity_type, entity_id])
+  @@map("crm_notifications")
+}
+
+// ════════════════════════════════════════════════════════════════════════════
+// Sales Tracking & CRM — a self-contained island like every other module:
+// own auth / RBAC / notification outbox, own tables, no FKs into other modules.
+// Salespeople are this module's own users (crm_user_dynamic_roles); everything
+// that belongs to one is keyed by their `eddva_user_id` string.
+// ════════════════════════════════════════════════════════════════════════════
+
+enum CrmNotificationStatus {
+  queued
+  sent
+  failed
+}
+
+enum CrmStageKind {
+  open
+  won
+  lost
+}
+
+enum CrmLeadStatus {
+  open
+  on_hold
+  won
+  lost
+}
+
+enum CrmLeadPriority {
+  low
+  medium
+  high
+  urgent
+}
+
+enum CrmCustomerType {
+  individual
+  organization
+}
+
+enum CrmActivityType {
+  call
+  meeting
+  visit
+  email
+  whatsapp
+  sms
+  demo
+  note
+  other
+}
+
+enum CrmCallDirection {
+  inbound
+  outbound
+}
+
+enum CrmTaskType {
+  follow_up
+  call
+  meeting
+  reminder
+  demo
+  other
+}
+
+enum CrmTaskStatus {
+  pending
+  completed
+  cancelled
+}
+
+enum CrmSaleStatus {
+  active
+  cancelled
+}
+
+enum CrmCommissionMode {
+  flat
+  slab
+}
+
+enum CrmCommissionStatus {
+  draft
+  approved
+  paid
+}
+
+enum CrmTargetPeriod {
+  month
+  year
+}
+
+/// One row per institute: numbering, duplicate rule, reminder default and escalation timings.
+model CrmSetting {
+  setting_id               Int      @id @default(autoincrement())
+  institute_id             String   @unique
+  timezone                 String   @default("Asia/Kolkata")
+  lead_prefix              String   @default("LD")
+  lead_seq                 Int      @default(0)
+  sale_prefix              String   @default("SL")
+  sale_seq                 Int      @default(0)
+  /// Warn (409) when a new lead shares a phone number or e-mail with an open lead.
+  duplicate_check          Boolean  @default(true)
+  default_reminder_minutes Int      @default(30)
+  /// An overdue follow-up is escalated to the owner's manager after this many hours…
+  escalation_l1_hours      Int      @default(24)
+  /// …and to the administrators after this many.
+  escalation_l2_hours      Int      @default(72)
+  /// An open lead with no activity for this many days is reported as stale.
+  stale_lead_days          Int      @default(14)
+  created_at               DateTime @default(now())
+  updated_at               DateTime @updatedAt
+
+  @@map("crm_settings")
+}
+
+model CrmBranch {
+  branch_id    Int      @id @default(autoincrement())
+  institute_id String
+  name         String
+  code         String
+  city         String?
+  address      String?
+  is_active    Boolean  @default(true)
+  created_at   DateTime @default(now())
+  updated_at   DateTime @updatedAt
+
+  salespeople CrmSalesperson[]
+  leads       CrmLead[]
+  sales       CrmSale[]
+
+  @@unique([institute_id, name])
+  @@unique([institute_id, code])
+  @@map("crm_branches")
+}
+
+/// Sales profile of a login user: branch, reporting manager, commission plan.
+model CrmSalesperson {
+  profile_id         Int       @id @default(autoincrement())
+  institute_id       String
+  eddva_user_id      String
+  name               String
+  phone              String?
+  employee_code      String?
+  branch_id          Int?
+  /// `eddva_user_id` of the manager overdue follow-ups escalate to; viewing scope also follows it.
+  manager_user_id    String?
+  commission_plan_id Int?
+  joined_on          DateTime? @db.Date
+  is_active          Boolean   @default(true)
+  created_at         DateTime  @default(now())
+  updated_at         DateTime  @updatedAt
+
+  branch CrmBranch?         @relation(fields: [branch_id], references: [branch_id], onDelete: SetNull)
+  plan   CrmCommissionPlan? @relation(fields: [commission_plan_id], references: [plan_id], onDelete: SetNull)
+
+  @@unique([institute_id, eddva_user_id])
+  @@index([institute_id, manager_user_id])
+  @@map("crm_salespeople")
+}
+
+model CrmLeadSource {
+  source_id    Int      @id @default(autoincrement())
+  institute_id String
+  name         String
+  is_active    Boolean  @default(true)
+  created_at   DateTime @default(now())
+  updated_at   DateTime @updatedAt
+
+  leads CrmLead[]
+
+  @@unique([institute_id, name])
+  @@map("crm_lead_sources")
+}
+
+model CrmLeadCategory {
+  category_id  Int      @id @default(autoincrement())
+  institute_id String
+  name         String
+  color        String?
+  is_active    Boolean  @default(true)
+  created_at   DateTime @default(now())
+  updated_at   DateTime @updatedAt
+
+  leads CrmLead[]
+
+  @@unique([institute_id, name])
+  @@map("crm_lead_categories")
+}
+
+/// Administrator-configurable pipeline. `kind` says what reaching the stage means.
+model CrmStage {
+  stage_id     Int          @id @default(autoincrement())
+  institute_id String
+  name         String
+  kind         CrmStageKind @default(open)
+  position     Int
+  /// Chance (0-100) a lead in this stage converts — used for the weighted forecast.
+  probability  Int          @default(0)
+  color        String?
+  is_active    Boolean      @default(true)
+  is_system    Boolean      @default(false)
+  created_at   DateTime     @default(now())
+  updated_at   DateTime     @updatedAt
+
+  leads CrmLead[]
+
+  @@unique([institute_id, name])
+  @@index([institute_id, position])
+  @@map("crm_stages")
+}
+
+model CrmCustomer {
+  customer_id   Int             @id @default(autoincrement())
+  institute_id  String
+  customer_no   String
+  type          CrmCustomerType @default(individual)
+  name          String
+  email         String?
+  email_norm    String?
+  phone         String?
+  phone_norm    String?
+  address       String?
+  city          String?
+  state         String?
+  postal_code   String?
+  notes         String?
+  branch_id     Int?
+  /// Salesperson who owns the account.
+  owner_user_id String?
+  created_by    String
+  archived_at   DateTime?
+  created_at    DateTime        @default(now())
+  updated_at    DateTime        @updatedAt
+
+  leads      CrmLead[]
+  contacts   CrmContact[]
+  sales      CrmSale[]
+  activities CrmActivity[]
+  tasks      CrmTask[]
+  site       CrmSite?
+  visits     CrmVisit[]
+
+  @@unique([institute_id, customer_no])
+  @@index([institute_id, phone_norm])
+  @@index([institute_id, email_norm])
+  @@map("crm_customers")
+}
+
+model CrmLead {
+  lead_id           Int             @id @default(autoincrement())
+  institute_id      String
+  lead_no           String
+  name              String
+  company           String?
+  phone             String?
+  phone_norm        String?
+  alt_phone         String?
+  email             String?
+  email_norm        String?
+  address           String?
+  city              String?
+  state             String?
+  postal_code       String?
+  source_id         Int?
+  category_id       Int?
+  priority          CrmLeadPriority @default(medium)
+  stage_id          Int
+  status            CrmLeadStatus   @default(open)
+  expected_value    Decimal         @default(0) @db.Decimal(14, 2)
+  expected_close_on DateTime?       @db.Date
+  assigned_to       String?
+  branch_id         Int?
+  customer_id       Int?
+  /// Set when the lead was created despite a duplicate warning: the lead it duplicates.
+  duplicate_of_id   Int?
+  /// Set when this lead was merged into another; it is then archived.
+  merged_into_id    Int?
+  won_value         Decimal?        @db.Decimal(14, 2)
+  converted_at      DateTime?
+  lost_reason       String?
+  lost_at           DateTime?
+  next_follow_up_at DateTime?
+  last_activity_at  DateTime?
+  notes             String?
+  /// Idempotency key from the mobile app so a retried offline sync never creates the lead twice.
+  client_uuid       String?
+  created_by        String
+  created_by_name   String
+  archived_at       DateTime?
+  created_at        DateTime        @default(now())
+  updated_at        DateTime        @updatedAt
+
+  stage      CrmStage         @relation(fields: [stage_id], references: [stage_id])
+  source     CrmLeadSource?   @relation(fields: [source_id], references: [source_id], onDelete: SetNull)
+  category   CrmLeadCategory? @relation(fields: [category_id], references: [category_id], onDelete: SetNull)
+  branch     CrmBranch?       @relation(fields: [branch_id], references: [branch_id], onDelete: SetNull)
+  customer   CrmCustomer?     @relation(fields: [customer_id], references: [customer_id], onDelete: SetNull)
+  contacts   CrmContact[]
+  history    CrmLeadHistory[]
+  activities CrmActivity[]
+  tasks      CrmTask[]
+  sales      CrmSale[]
+  site       CrmSite?
+  visits     CrmVisit[]
+
+  @@unique([institute_id, lead_no])
+  @@unique([institute_id, client_uuid])
+  @@index([institute_id, assigned_to, status])
+  @@index([institute_id, stage_id])
+  @@index([institute_id, phone_norm])
+  @@index([institute_id, email_norm])
+  @@index([institute_id, created_at])
+  @@map("crm_leads")
+}
+
+model CrmContact {
+  contact_id   Int      @id @default(autoincrement())
+  institute_id String
+  lead_id      Int?
+  customer_id  Int?
+  name         String
+  designation  String?
+  phone        String?
+  email        String?
+  is_primary   Boolean  @default(false)
+  notes        String?
+  created_at   DateTime @default(now())
+  updated_at   DateTime @updatedAt
+
+  lead     CrmLead?     @relation(fields: [lead_id], references: [lead_id], onDelete: Cascade)
+  customer CrmCustomer? @relation(fields: [customer_id], references: [customer_id], onDelete: Cascade)
+
+  @@index([institute_id, lead_id])
+  @@index([institute_id, customer_id])
+  @@map("crm_contacts")
+}
+
+/// Append-only trail of everything that happens to a lead.
+model CrmLeadHistory {
+  history_id   Int      @id @default(autoincrement())
+  institute_id String
+  lead_id      Int
+  event_type   String
+  from_value   String?
+  to_value     String?
+  note         String?
+  actor_id     String?
+  actor_name   String?
+  created_at   DateTime @default(now())
+
+  lead CrmLead @relation(fields: [lead_id], references: [lead_id], onDelete: Cascade)
+
+  @@index([lead_id, created_at])
+  @@map("crm_lead_history")
+}
+
+/// A call, meeting, visit, e-mail, … that has HAPPENED. Planned ones are tasks.
+model CrmActivity {
+  activity_id      Int               @id @default(autoincrement())
+  institute_id     String
+  lead_id          Int?
+  customer_id      Int?
+  task_id          Int?
+  type             CrmActivityType
+  direction        CrmCallDirection?
+  subject          String
+  notes            String?
+  outcome          String?
+  duration_minutes Int?
+  location         String?
+  occurred_at      DateTime
+  user_id          String
+  user_name        String
+  branch_id        Int?
+  /// Idempotency key from the mobile app so a retried offline sync never double-logs.
+  client_uuid      String?
+  created_at       DateTime          @default(now())
+  updated_at       DateTime          @updatedAt
+
+  lead     CrmLead?     @relation(fields: [lead_id], references: [lead_id], onDelete: SetNull)
+  customer CrmCustomer? @relation(fields: [customer_id], references: [customer_id], onDelete: SetNull)
+  task     CrmTask?     @relation(fields: [task_id], references: [task_id], onDelete: SetNull)
+  visits   CrmVisit[]
+
+  @@unique([institute_id, client_uuid])
+  @@index([institute_id, user_id, occurred_at])
+  @@index([institute_id, lead_id, occurred_at])
+  @@index([institute_id, occurred_at])
+  @@map("crm_activities")
+}
+
+/// A follow-up, reminder, call or meeting that is PLANNED.
+model CrmTask {
+  task_id          Int             @id @default(autoincrement())
+  institute_id     String
+  lead_id          Int?
+  customer_id      Int?
+  type             CrmTaskType     @default(follow_up)
+  title            String
+  description      String?
+  due_at           DateTime
+  end_at           DateTime?
+  location         String?
+  priority         CrmLeadPriority @default(medium)
+  assigned_to      String
+  assigned_to_name String
+  status           CrmTaskStatus   @default(pending)
+  completed_at     DateTime?
+  completion_note  String?
+  outcome          String?
+  cancel_reason    String?
+  reminder_minutes Int?
+  remind_at        DateTime?
+  reminder_sent_at DateTime?
+  /// 0 = not escalated, 1 = sent to the owner's manager, 2 = sent to the administrators.
+  escalation_level Int             @default(0)
+  escalated_at     DateTime?
+  escalated_to     String?
+  client_uuid      String?
+  created_by       String
+  created_by_name  String
+  created_at       DateTime        @default(now())
+  updated_at       DateTime        @updatedAt
+
+  lead       CrmLead?      @relation(fields: [lead_id], references: [lead_id], onDelete: SetNull)
+  customer   CrmCustomer?  @relation(fields: [customer_id], references: [customer_id], onDelete: SetNull)
+  activities CrmActivity[]
+  visits     CrmVisit[]
+
+  @@unique([institute_id, client_uuid])
+  @@index([institute_id, assigned_to, status, due_at])
+  @@index([institute_id, status, due_at])
+  @@index([institute_id, lead_id])
+  @@map("crm_tasks")
+}
+
+/// Target for one salesperson for one month (`month` 1-12) or one year (`month` 0).
+model CrmTarget {
+  target_id         Int             @id @default(autoincrement())
+  institute_id      String
+  user_id           String
+  period            CrmTargetPeriod @default(month)
+  year              Int
+  month             Int             @default(0)
+  revenue_target    Decimal         @default(0) @db.Decimal(14, 2)
+  conversion_target Int             @default(0)
+  lead_target       Int             @default(0)
+  call_target       Int             @default(0)
+  meeting_target    Int             @default(0)
+  created_at        DateTime        @default(now())
+  updated_at        DateTime        @updatedAt
+
+  @@unique([institute_id, user_id, period, year, month])
+  @@index([institute_id, year, month])
+  @@map("crm_targets")
+}
+
+model CrmCommissionPlan {
+  plan_id             Int               @id @default(autoincrement())
+  institute_id        String
+  name                String
+  mode                CrmCommissionMode @default(flat)
+  /// `flat`: this % of the month's revenue.
+  flat_percent        Decimal           @default(0) @db.Decimal(5, 2)
+  /// `slab`: marginal brackets of the month's revenue — [{ "upto": 100000, "percent": 2 }, { "upto": null, "percent": 4 }].
+  slabs               Json              @default("[]")
+  /// Nothing is payable below this target achievement (%).
+  min_achievement_pct Decimal           @default(0) @db.Decimal(6, 2)
+  /// At or above this achievement (%) an extra `bonus_percent` of the month's revenue is paid.
+  bonus_threshold_pct Decimal?          @db.Decimal(6, 2)
+  bonus_percent       Decimal           @default(0) @db.Decimal(5, 2)
+  is_active           Boolean           @default(true)
+  created_at          DateTime          @default(now())
+  updated_at          DateTime          @updatedAt
+
+  salespeople CrmSalesperson[]
+
+  @@unique([institute_id, name])
+  @@map("crm_commission_plans")
+}
+
+/// A booked sale — the revenue unit. Created on conversion, or added directly for repeat business.
+model CrmSale {
+  sale_id       Int           @id @default(autoincrement())
+  institute_id  String
+  sale_no       String
+  lead_id       Int?
+  customer_id   Int
+  /// The salesperson credited with the sale (drives targets and commission).
+  user_id       String
+  user_name     String
+  branch_id     Int?
+  amount        Decimal       @db.Decimal(14, 2)
+  sale_date     DateTime      @db.Date
+  description   String?
+  status        CrmSaleStatus @default(active)
+  cancelled_at  DateTime?
+  cancel_reason String?
+  created_by    String
+  created_at    DateTime      @default(now())
+  updated_at    DateTime      @updatedAt
+
+  lead     CrmLead?         @relation(fields: [lead_id], references: [lead_id], onDelete: SetNull)
+  customer CrmCustomer      @relation(fields: [customer_id], references: [customer_id])
+  branch   CrmBranch?       @relation(fields: [branch_id], references: [branch_id], onDelete: SetNull)
+  payments CrmSalePayment[]
+
+  @@unique([institute_id, sale_no])
+  @@index([institute_id, user_id, sale_date])
+  @@index([institute_id, sale_date])
+  @@index([institute_id, customer_id])
+  @@map("crm_sales")
+}
+
+model CrmSalePayment {
+  payment_id   Int      @id @default(autoincrement())
+  institute_id String
+  sale_id      Int
+  amount       Decimal  @db.Decimal(14, 2)
+  paid_on      DateTime @db.Date
+  method       String?
+  reference    String?
+  recorded_by  String
+  created_at   DateTime @default(now())
+
+  sale CrmSale @relation(fields: [sale_id], references: [sale_id], onDelete: Cascade)
+
+  @@index([institute_id, paid_on])
+  @@index([sale_id])
+  @@map("crm_sale_payments")
+}
+
+/// A monthly commission statement for one salesperson. Draft until approved, then paid.
+model CrmCommission {
+  commission_id     Int                 @id @default(autoincrement())
+  institute_id      String
+  user_id           String
+  user_name         String
+  year              Int
+  month             Int
+  plan_id           Int?
+  plan_name         String?
+  sales_amount      Decimal             @default(0) @db.Decimal(14, 2)
+  target_amount     Decimal             @default(0) @db.Decimal(14, 2)
+  achievement_pct   Decimal?            @db.Decimal(8, 2)
+  commission_amount Decimal             @default(0) @db.Decimal(14, 2)
+  bonus_amount      Decimal             @default(0) @db.Decimal(14, 2)
+  total_amount      Decimal             @default(0) @db.Decimal(14, 2)
+  breakdown         Json                @default("[]")
+  status            CrmCommissionStatus @default(draft)
+  generated_at      DateTime            @default(now())
+  approved_by       String?
+  approved_at       DateTime?
+  paid_by           String?
+  paid_at           DateTime?
+  payment_reference String?
+  created_at        DateTime            @default(now())
+  updated_at        DateTime            @updatedAt
+
+  @@unique([institute_id, user_id, year, month])
+  @@index([institute_id, year, month])
+  @@map("crm_commissions")
+}
+
+// ── Sales CRM: field tracking ───────────────────────────────────────────────
+
+/// Rules for location tracking and visits. A table of its own so the existing settings row is untouched.
+model CrmTrackingSetting {
+  tracking_setting_id        Int       @id @default(autoincrement())
+  institute_id               String    @unique
+  /// Location is recorded only inside these hours (institute time zone), and only while on duty.
+  hours_start                String    @default("07:00")
+  hours_end                  String    @default("21:00")
+  default_radius_m           Int       @default(200)
+  /// A fix less accurate than this cannot confirm presence and is left out of routes.
+  max_accuracy_m             Int       @default(100)
+  require_photo              Boolean   @default(false)
+  ping_seconds               Int       @default(60)
+  gap_minutes                Int       @default(5)
+  live_stale_minutes         Int       @default(10)
+  consent_version            Int       @default(1)
+  /// Null = the built-in consent wording.
+  consent_text               String?
+  /// SHA-256 of the cloud-telephony webhook token; the token itself is never stored.
+  telephony_token_hash       String?   @unique
+  telephony_token_hint       String?
+  telephony_token_created_at DateTime?
+  created_at                 DateTime  @default(now())
+  updated_at                 DateTime  @updatedAt
+
+  @@map("crm_tracking_settings")
+}
+
+/// What a salesperson agreed to, word for word, and when.
+model CrmLocationConsent {
+  consent_id   Int       @id @default(autoincrement())
+  institute_id String
+  user_id      String
+  user_name    String
+  version      Int
+  text         String
+  accepted_at  DateTime  @default(now())
+  withdrawn_at DateTime?
+
+  sessions CrmDutySession[]
+
+  @@index([institute_id, user_id, version])
+  @@map("crm_location_consents")
+}
+
+/// One "on duty" period. At most one is open per person (partial unique index).
+model CrmDutySession {
+  session_id        Int       @id @default(autoincrement())
+  institute_id      String
+  user_id           String
+  user_name         String
+  consent_id        Int
+  started_at        DateTime
+  ended_at          DateTime?
+  /// user | hours_over | consent_withdrawn
+  end_reason        String?
+  start_received_at DateTime  @default(now())
+  client_uuid       String?
+  created_at        DateTime  @default(now())
+  updated_at        DateTime  @updatedAt
+
+  consent CrmLocationConsent @relation(fields: [consent_id], references: [consent_id])
+  points  CrmLocationPoint[]
+  visits  CrmVisit[]
+
+  @@unique([institute_id, client_uuid])
+  @@index([institute_id, user_id, started_at])
+  @@map("crm_duty_sessions")
+}
+
+model CrmLocationPoint {
+  point_id     Int      @id @default(autoincrement())
+  institute_id String
+  session_id   Int
+  user_id      String
+  recorded_at  DateTime
+  latitude     Float
+  longitude    Float
+  accuracy_m   Float
+  received_at  DateTime @default(now())
+
+  session CrmDutySession @relation(fields: [session_id], references: [session_id], onDelete: Cascade)
+
+  @@unique([session_id, recorded_at])
+  @@index([institute_id, user_id, recorded_at])
+  @@map("crm_location_points")
+}
+
+/// Where a lead or customer is, for the geofence.
+model CrmSite {
+  site_id      Int      @id @default(autoincrement())
+  institute_id String
+  lead_id      Int?     @unique
+  customer_id  Int?     @unique
+  latitude     Float
+  longitude    Float
+  /// Null = the institute's default radius.
+  radius_m     Int?
+  label        String?
+  /// manual | current_position | visit
+  source       String   @default("manual")
+  set_by       String
+  set_by_name  String
+  created_at   DateTime @default(now())
+  updated_at   DateTime @updatedAt
+
+  lead     CrmLead?     @relation(fields: [lead_id], references: [lead_id], onDelete: Cascade)
+  customer CrmCustomer? @relation(fields: [customer_id], references: [customer_id], onDelete: Cascade)
+
+  @@index([institute_id])
+  @@map("crm_sites")
+}
+
+/// A GPS check-in / check-out at a lead or customer.
+model CrmVisit {
+  visit_id              Int       @id @default(autoincrement())
+  institute_id          String
+  user_id               String
+  user_name             String
+  lead_id               Int?
+  customer_id           Int?
+  task_id               Int?
+  activity_id           Int?
+  session_id            Int?
+  /// open | completed | cancelled
+  status                String    @default("open")
+  purpose               String?
+  notes                 String?
+  outcome               String?
+  check_in_at           DateTime
+  check_in_lat          Float
+  check_in_lng          Float
+  check_in_accuracy_m   Float
+  check_in_received_at  DateTime  @default(now())
+  check_out_at          DateTime?
+  check_out_lat         Float?
+  check_out_lng         Float?
+  check_out_accuracy_m  Float?
+  check_out_received_at DateTime?
+  /// The site as it was at check-in, so moving a site never rewrites history.
+  site_lat              Float?
+  site_lng              Float?
+  site_radius_m         Int?
+  /// inside | outside | uncertain | no_site
+  geofence_status       String
+  check_in_distance_m   Int?
+  check_out_distance_m  Int?
+  outside_reason        String?
+  flags                 String[]  @default([])
+  reviewed_by           String?
+  reviewed_by_name      String?
+  reviewed_at           DateTime?
+  /// accepted | rejected
+  review_verdict        String?
+  review_note           String?
+  cancel_reason         String?
+  client_uuid           String?
+  created_at            DateTime  @default(now())
+  updated_at            DateTime  @updatedAt
+
+  lead     CrmLead?        @relation(fields: [lead_id], references: [lead_id], onDelete: SetNull)
+  customer CrmCustomer?    @relation(fields: [customer_id], references: [customer_id], onDelete: SetNull)
+  task     CrmTask?        @relation(fields: [task_id], references: [task_id], onDelete: SetNull)
+  activity CrmActivity?    @relation(fields: [activity_id], references: [activity_id], onDelete: SetNull)
+  session  CrmDutySession? @relation(fields: [session_id], references: [session_id], onDelete: SetNull)
+  photos   CrmVisitPhoto[]
+
+  @@unique([institute_id, client_uuid])
+  @@index([institute_id, user_id, check_in_at])
+  @@index([institute_id, check_in_at])
+  @@index([institute_id, lead_id])
+  @@index([institute_id, customer_id])
+  @@map("crm_visits")
+}
+
+model CrmVisitPhoto {
+  photo_id         Int       @id @default(autoincrement())
+  institute_id     String
+  visit_id         Int
+  file_path        String
+  mime_type        String
+  size_bytes       Int
+  sha256           String
+  caption          String?
+  /// What the phone reported; evidence, not proof.
+  captured_at      DateTime?
+  file_modified_at DateTime?
+  latitude         Float?
+  longitude        Float?
+  accuracy_m       Float?
+  uploaded_by      String
+  client_uuid      String?
+  created_at       DateTime  @default(now())
+
+  visit CrmVisit @relation(fields: [visit_id], references: [visit_id], onDelete: Cascade)
+
+  @@unique([institute_id, client_uuid])
+  @@index([visit_id])
+  @@index([institute_id, sha256])
+  @@map("crm_visit_photos")
+}
+
+/// A call reported by a cloud-telephony provider through the webhook.
+model CrmCallEvent {
+  call_event_id    Int      @id @default(autoincrement())
+  institute_id     String
+  provider_call_id String
+  /// inbound | outbound
+  direction        String
+  from_number      String
+  to_number        String
+  agent_number     String?
+  started_at       DateTime
+  duration_seconds Int      @default(0)
+  call_status      String
+  recording_url    String?
+  user_id          String?
+  lead_id          Int?
+  customer_id      Int?
+  activity_id      Int?
+  /// logged | unmatched_agent | unmatched_party | ambiguous_party
+  match_status     String
+  received_at      DateTime @default(now())
+
+  @@unique([institute_id, provider_call_id])
+  @@index([institute_id, started_at])
+  @@index([institute_id, match_status])
+  @@map("crm_call_events")
 }

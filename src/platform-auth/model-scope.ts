@@ -71,6 +71,27 @@ export const MODEL_SCOPES = {
   Voucher: { instituteField: 'instituteId', branchField: 'branchId', ownerFields: [] },
 } as const satisfies Record<string, ModelScope>;
 
+/**
+ * Tables that carry an institute and a `branch_id` but whose branch is the MODULE'S OWN list (the admission fee campuses, the
+ * Attendance branches, the Sales CRM branches), a number of its own, not the platform branch (a text id). They are not
+ * branch-wise on the platform yet and are NOT filtered by the platform scope: making them so is the work of the branch-wise
+ * rollout (see BRANCH-WISE-ERP-DEVELOPER-PROMPT.md), module by module. Until then they keep their own module login only.
+ */
+export const OWN_BRANCH_LIST_MODELS: readonly string[] = [
+  'AdmissionBranch',
+  'StudentFeeStructure',
+  'AttendanceBranch',
+  'AttendanceClass',
+  'AttendanceEmployee',
+  'AttendanceBiometricDevice',
+  'CrmBranch',
+  'CrmActivity',
+  'CrmCustomer',
+  'CrmLead',
+  'CrmSale',
+  'CrmSalesperson',
+];
+
 export type ScopedModel = keyof typeof MODEL_SCOPES;
 
 export const supportsOwn = (model: ScopedModel): boolean => MODEL_SCOPES[model].ownerFields.length > 0;

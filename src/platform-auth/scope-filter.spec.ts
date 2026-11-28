@@ -2,7 +2,7 @@ import { ForbiddenException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import vectors from './contract/authorize-vectors.json';
 import { Grant } from './authorize';
-import { MODEL_SCOPES, ScopedModel, supportsOwn } from './model-scope';
+import { MODEL_SCOPES, ScopedModel, supportsOwn, OWN_BRANCH_LIST_MODELS } from './model-scope';
 import { PlatformAccess } from './platform-access';
 import { scopeFilter } from './scope-filter';
 import { matches } from './testing/where-evaluator';
@@ -192,7 +192,10 @@ describe('scopeFilter', () => {
 
     it('covers exactly the 38 tables (Front Office, Admission, student fees, staff, transport, hostel, and the Accounts voucher with its camelCase columns) that carry both an institute and a branch column', () => {
       const has = (m: { fields: readonly { name: string }[] }, name: string) => m.fields.some((f) => f.name === name);
-      const withBoth = Prisma.dmmf.datamodel.models.filter((m) => (has(m, 'institute_id') && has(m, 'branch_id')) || (has(m, 'instituteId') && has(m, 'branchId'))).map((m) => m.name);
+      const withBoth = Prisma.dmmf.datamodel.models
+        .filter((m) => (has(m, 'institute_id') && has(m, 'branch_id')) || (has(m, 'instituteId') && has(m, 'branchId')))
+        .map((m) => m.name)
+        .filter((n) => !OWN_BRANCH_LIST_MODELS.includes(n)); // their branch is the module's own list, not the platform branch
       expect(Object.keys(MODEL_SCOPES).sort()).toEqual(withBoth.sort());
       expect(withBoth).toHaveLength(38);
     });

@@ -49,8 +49,15 @@ export class ProgramsService {
     }
   }
 
+  private async assertBranch(instituteId: string, branchId: number | null | undefined) {
+    if (!branchId) return;
+    const branch = await this.prisma.admissionBranch.findFirst({ where: { branch_id: branchId, institute_id: instituteId, is_active: true }, select: { branch_id: true } });
+    if (!branch) throw new BusinessException('BRANCH_NOT_FOUND', `Branch #${branchId} was not found or is inactive.`);
+  }
+
   async create(actor: AdmissionPlatformUser, dto: CreateAdmissionProgramDto) {
     await this.assertNameFree(actor.institute_id, dto.name);
+    await this.assertBranch(actor.institute_id, dto.campus_id);
     const program = await this.prisma.admissionProgram.create({
       data: {
         institute_id: actor.institute_id,
@@ -58,6 +65,7 @@ export class ProgramsService {
         level: dto.level,
         total_seats: dto.total_seats,
         eligibility_criteria: dto.eligibility_criteria,
+        campus_id: dto.campus_id ?? null,
         created_by: actor.eddva_user_id,
       },
     });
@@ -88,6 +96,7 @@ export class ProgramsService {
     const [data, total] = await this.prisma.$transaction([
       this.prisma.admissionProgram.findMany({
         where,
+        include: { campus: { select: { branch_id: true, name: true } } },
         orderBy: { [sortBy]: parseSortOrder(query.sortOrder ?? 'asc') },
         skip,
         take,
@@ -107,6 +116,7 @@ export class ProgramsService {
     dto: UpdateAdmissionProgramDto,
   ) {
     const existing = await this.lookup.program(actor.institute_id, id);
+    if (dto.campus_id !== undefined) await this.assertBranch(actor.institute_id, dto.campus_id);
     if (dto.name && dto.name.toLowerCase() !== existing.name.toLowerCase()) {
       await this.assertNameFree(actor.institute_id, dto.name, id);
     }
@@ -131,6 +141,7 @@ export class ProgramsService {
         level: dto.level,
         total_seats: dto.total_seats,
         eligibility_criteria: dto.eligibility_criteria,
+        campus_id: dto.campus_id,
       },
     });
     await this.audit.log(actor, {

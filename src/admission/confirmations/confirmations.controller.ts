@@ -25,6 +25,7 @@ import { RequirePlatformPermission } from '../../platform-auth/require-platform-
 import type { AdmissionPlatformUser } from '../auth/admission-auth.service';
 import { ConfirmationsService } from './confirmations.service';
 import { LmsSyncService } from '../lms-sync/lms-sync.service';
+import { FeeLedgerService } from '../student-fees/ledger/fee-ledger.service';
 import {
   CancelConfirmationDto,
   LinkStudentDto,
@@ -45,6 +46,7 @@ export class ApplicationConfirmationController {
   constructor(
     private readonly svc: ConfirmationsService,
     private readonly lmsSync: LmsSyncService,
+    private readonly fees: FeeLedgerService,
   ) {}
 
   @Post('confirm')
@@ -62,6 +64,8 @@ export class ApplicationConfirmationController {
     const confirmation = await this.svc.confirm(user, applicationId);
     // Push the new student to the LMS in the background; failures stay `pending` and are retried.
     this.lmsSync.trigger(confirmation.confirmation_id);
+    // Raise the new student's fees from the fee structures, if any are configured. Never blocks the confirmation.
+    await this.fees.autoGenerateForNewStudent(user, confirmation.confirmation_id, confirmation.application.session.session_id);
     return confirmation;
   }
 

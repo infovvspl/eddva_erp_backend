@@ -17,6 +17,8 @@ import { AdmissionModule } from './admission/admission.module';
 import { HostelModule } from './hostel/hostel.module';
 import { AlumniModule } from './alumni/alumni.module';
 import { StaffModule } from './staff/staff.module';
+import { CrmModule } from './sales-crm/crm.module';
+import { AttendanceModule } from './attendance/attendance.module';
 import { StudentFeesModule } from './student-fees/student-fees.module';
 import { DashboardModule } from './dashboard/dashboard.module';
 import { ErpModulesModule } from './erp-modules/erp-modules.module';
@@ -50,6 +52,8 @@ import { backgroundJobModules } from './common/background-jobs';
     HostelModule,
     AlumniModule,
     StaffModule,
+    AttendanceModule,
+    CrmModule,
     StudentFeesModule,
     DashboardModule,
     ErpModulesModule,

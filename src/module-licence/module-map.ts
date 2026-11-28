@@ -40,6 +40,13 @@ export const PREFIX_RULES: readonly PrefixRule[] = [
  * Routes that belong to no module: not licence-gated. Each is listed in README.md with its reason, and a test compares the list
  * with the real route table.
  */
+/**
+ * Modules that are not in the contract (modules.yaml) yet, so the platform cannot license them: each is reachable only through its
+ * own module login. They are exempt as whole prefixes (hundreds of routes, listed in the README by prefix, not one by one). When the
+ * contract lists a module, move its prefix to PREFIX_RULES.
+ */
+export const UNCONTRACTED_PREFIXES: readonly string[] = ['api/attendance', 'api/sales-crm'];
+
 export const EXEMPT_PREFIXES: readonly string[] = [
   'api/auth', // core login and profile
   'api/dashboard', // cross-module summary of what the signed-in user already reached
@@ -49,6 +56,7 @@ export const EXEMPT_PREFIXES: readonly string[] = [
   'erp-modules', // the navigation list itself
   'api/erp-modules', // the same list, as the ERP web calls it (E7)
   'internal', // service-key endpoints, no end user
+  ...UNCONTRACTED_PREFIXES,
   '', // GET / (health greeting)
 ];
 

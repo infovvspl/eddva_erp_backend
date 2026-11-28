@@ -133,6 +133,70 @@ export const ADMISSION_RESOURCE_CATALOG: readonly ResourceDefinition[] = [
       'Confirm admissions, cancel confirmations and link the created student record',
     available_actions: ['read', 'create', 'cancel', 'link_student'],
   },
+  // ── Student Fee Management ──────────────────────────────────────────────
+  {
+    resource: 'branches',
+    name: 'Branches',
+    description: 'Manage school branches/campuses that programs belong to',
+    available_actions: ['read', 'create', 'update'],
+  },
+  {
+    resource: 'fee_categories',
+    name: 'Fee Categories',
+    description: 'Manage fee categories (tuition, transport, hostel, …)',
+    available_actions: ['read', 'create', 'update'],
+  },
+  {
+    resource: 'student_fee_structures',
+    name: 'Student Fee Structures',
+    description:
+      'Configure class-, branch- and student-wise fee structures and installment plans per academic year',
+    available_actions: ['read', 'create', 'update', 'delete'],
+  },
+  {
+    resource: 'fee_settings',
+    name: 'Fee Settings',
+    description:
+      'Late-fee rules, partial/online payment switches, reminder schedule and receipt text',
+    available_actions: ['read', 'update'],
+  },
+  {
+    resource: 'student_fees',
+    name: 'Student Fee Ledger',
+    description:
+      'View student fee ledgers, generate fees for a year, raise one-off charges, adjust amounts and run late fees',
+    available_actions: ['read', 'generate', 'adjust'],
+  },
+  {
+    resource: 'fee_collection',
+    name: 'Fee Collection',
+    description: 'Collect fees (cash, UPI, cards, net banking) and view receipts',
+    available_actions: ['read', 'collect'],
+  },
+  {
+    resource: 'fee_concessions',
+    name: 'Concessions & Scholarships',
+    description: 'Request and approve fee concessions and scholarships',
+    available_actions: ['read', 'request', 'approve'],
+  },
+  {
+    resource: 'fee_refunds',
+    name: 'Fee Refunds',
+    description: 'Request and approve fee refunds',
+    available_actions: ['read', 'request', 'approve'],
+  },
+  {
+    resource: 'fee_reports',
+    name: 'Fee Reports',
+    description: 'View and export fee collection, dues and defaulter reports',
+    available_actions: ['read', 'export'],
+  },
+  {
+    resource: 'parent_accounts',
+    name: 'Parent Fee Portal Access',
+    description: 'Create, link and reset parent logins for the fee portal',
+    available_actions: ['read', 'manage'],
+  },
   {
     resource: 'reports',
     name: 'Admission Reports',
