@@ -1,0 +1,251 @@
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { AttendanceLeaveStatus, AttendancePersonType, Prisma } from '@prisma/client';
+import { IsDateString, IsEnum, IsIn, IsInt, IsOptional, IsString, MaxLength } from 'class-validator';
+import { Type } from 'class-transformer';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { PrismaService } from '../../prisma/prisma.service';
+import { AttendanceAuditService } from '../common/attendance-audit.service';
+import { AttendanceNotificationService } from '../common/attendance-notification.service';
+import { AttendanceAccessService } from '../common/attendance-access.service';
+import { ATTENDANCE_ENTITY } from '../common/attendance-entities';
+import { BusinessException } from '../common/business-exception';
+import { buildMeta, parsePagination } from '../common/pagination.util';
+import { AttendancePlatformUser } from '../auth/attendance-auth.service';
+import { daysBetweenInclusive, toDateOnly } from '../common/attendance-time.util';
+
+export class CreateLeaveDto {
+  @ApiProperty({ enum: AttendancePersonType, example: 'student' })
+  @IsEnum(AttendancePersonType)
+  person_type: AttendancePersonType;
+
+  @ApiPropertyOptional({ example: 1, description: 'Required when person_type is student' })
+  @IsOptional()
+  @IsInt()
+  student_id?: number;
+
+  @ApiPropertyOptional({ example: 1, description: 'Required when person_type is employee' })
+  @IsOptional()
+  @IsInt()
+  employee_id?: number;
+
+  @ApiProperty({ example: '2026-11-24' })
+  @IsDateString()
+  from_date: string;
+
+  @ApiProperty({ example: '2026-11-25' })
+  @IsDateString()
+  to_date: string;
+
+  @ApiPropertyOptional({ example: 'Medical' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(300)
+  reason?: string;
+}
+
+export class DecideLeaveDto {
+  @ApiProperty({ enum: ['approve', 'reject'] })
+  @IsIn(['approve', 'reject'])
+  action: 'approve' | 'reject';
+
+  @ApiPropertyOptional({ example: 'Medical certificate seen' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(300)
+  note?: string;
+}
+
+export class QueryLeavesDto {
+  @ApiPropertyOptional({ enum: AttendancePersonType }) @IsOptional() @IsEnum(AttendancePersonType) person_type?: AttendancePersonType;
+  @ApiPropertyOptional({ enum: AttendanceLeaveStatus }) @IsOptional() @IsEnum(AttendanceLeaveStatus) status?: AttendanceLeaveStatus;
+  @ApiPropertyOptional() @IsOptional() @Type(() => Number) @IsInt() student_id?: number;
+  @ApiPropertyOptional() @IsOptional() @Type(() => Number) @IsInt() employee_id?: number;
+  @ApiPropertyOptional() @IsOptional() @Type(() => Number) @IsInt() page?: number;
+  @ApiPropertyOptional() @IsOptional() @Type(() => Number) @IsInt() limit?: number;
+}
+
+const LEAVE_INCLUDE = {
+  student: { select: { student_id: true, name: true, admission_no: true, section: { select: { name: true, class: { select: { name: true } } } } } },
+  employee: { select: { employee_id: true, name: true, employee_code: true, employee_type: true } },
+} satisfies Prisma.AttendanceLeaveInclude;
+
+@Injectable()
+export class LeavesService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly audit: AttendanceAuditService,
+    private readonly notifications: AttendanceNotificationService,
+    private readonly access: AttendanceAccessService,
+  ) {}
+
+  async create(actor: AttendancePlatformUser, dto: CreateLeaveDto) {
+    const isStudent = dto.person_type === 'student';
+    if (isStudent && (!dto.student_id || dto.employee_id)) throw new BadRequestException('A student leave needs student_id (and no employee_id)');
+    if (!isStudent && (!dto.employee_id || dto.student_id)) throw new BadRequestException('An employee leave needs employee_id (and no student_id)');
+
+    const from = toDateOnly(dto.from_date);
+    const to = toDateOnly(dto.to_date);
+    if (to < from) throw new BadRequestException('to_date cannot be before from_date');
+    if (daysBetweenInclusive(from, to) > 120) throw new BadRequestException('A leave cannot span more than 120 days');
+
+    let personName: string;
+    if (isStudent) {
+      const s = await this.prisma.attendanceStudent.findFirst({ where: { student_id: dto.student_id, institute_id: actor.institute_id } });
+      if (!s) throw new NotFoundException(`Student #${dto.student_id} not found`);
+      personName = s.name;
+    } else {
+      const e = await this.prisma.attendanceEmployee.findFirst({ where: { employee_id: dto.employee_id, institute_id: actor.institute_id } });
+      if (!e) throw new NotFoundException(`Employee #${dto.employee_id} not found`);
+      personName = e.name;
+    }
+
+    const overlap = await this.prisma.attendanceLeave.findFirst({
+      where: {
+        institute_id: actor.institute_id,
+        status: { in: ['pending', 'approved'] },
+        from_date: { lte: to },
+        to_date: { gte: from },
+        ...(isStudent ? { student_id: dto.student_id } : { employee_id: dto.employee_id }),
+      },
+    });
+    if (overlap) {
+      throw new BusinessException(
+        'LEAVE_DATES_OVERLAP',
+        `${personName} already has a ${overlap.status} leave (#${overlap.leave_id}) covering part of these dates`,
+        { conflicting_leave_id: overlap.leave_id },
+        409,
+      );
+    }
+
+    const row = await this.prisma.attendanceLeave.create({
+      data: {
+        institute_id: actor.institute_id,
+        person_type: dto.person_type,
+        student_id: dto.student_id ?? null,
+        employee_id: dto.employee_id ?? null,
+        from_date: from,
+        to_date: to,
+        reason: dto.reason,
+        applied_by: actor.eddva_user_id,
+      },
+      include: LEAVE_INCLUDE,
+    });
+    await this.audit.log(actor, { entityType: ATTENDANCE_ENTITY.LEAVE, entityId: String(row.leave_id), action: 'apply', newStatus: 'pending' });
+    await this.notifications.notify({
+      instituteId: actor.institute_id,
+      entityType: ATTENDANCE_ENTITY.LEAVE,
+      entityId: row.leave_id,
+      eventType: 'leave_requested',
+      message: `${personName} — leave requested ${dto.from_date.slice(0, 10)} to ${dto.to_date.slice(0, 10)}`,
+    });
+    return row;
+  }
+
+  async list(instituteId: string, q: QueryLeavesDto) {
+    const { skip, take, page, limit } = parsePagination(q);
+    const where: Prisma.AttendanceLeaveWhereInput = {
+      institute_id: instituteId,
+      ...(q.person_type ? { person_type: q.person_type } : {}),
+      ...(q.status ? { status: q.status } : {}),
+      ...(q.student_id ? { student_id: q.student_id } : {}),
+      ...(q.employee_id ? { employee_id: q.employee_id } : {}),
+    };
+    const [rows, total] = await this.prisma.$transaction([
+      this.prisma.attendanceLeave.findMany({ where, include: LEAVE_INCLUDE, orderBy: { created_at: 'desc' }, skip, take }),
+      this.prisma.attendanceLeave.count({ where }),
+    ]);
+    return { data: rows, pagination: buildMeta(total, page, limit) };
+  }
+
+  private async getOwned(instituteId: string, id: number) {
+    const row = await this.prisma.attendanceLeave.findFirst({ where: { leave_id: id, institute_id: instituteId } });
+    if (!row) throw new NotFoundException(`Leave #${id} not found`);
+    return row;
+  }
+
+  async decide(actor: AttendancePlatformUser, id: number, dto: DecideLeaveDto) {
+    const leave = await this.getOwned(actor.institute_id, id);
+    if (leave.status !== 'pending') {
+      throw new BusinessException('LEAVE_NOT_PENDING', `Leave #${id} is already ${leave.status}`, undefined, 409);
+    }
+    const approve = dto.action === 'approve';
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const row = await tx.attendanceLeave.update({
+        where: { leave_id: id },
+        data: { status: approve ? 'approved' : 'rejected', decided_by: actor.eddva_user_id, decided_at: new Date(), decision_note: dto.note },
+        include: LEAVE_INCLUDE,
+      });
+      // Days already marked absent inside an approved leave become approved leave.
+      if (approve) {
+        if (leave.person_type === 'student') {
+          await tx.attendanceStudentRecord.updateMany({
+            where: {
+              student_id: leave.student_id!,
+              subject_key: 0,
+              status: 'absent',
+              attendance_date: { gte: leave.from_date, lte: leave.to_date },
+            },
+            data: { status: 'leave', remarks: `Approved leave #${id}` },
+          });
+        } else {
+          await tx.attendanceStaffRecord.updateMany({
+            where: { employee_id: leave.employee_id!, status: 'absent', attendance_date: { gte: leave.from_date, lte: leave.to_date } },
+            data: { status: 'leave', remarks: `Approved leave #${id}` },
+          });
+        }
+      }
+      return row;
+    });
+    await this.audit.log(actor, {
+      entityType: ATTENDANCE_ENTITY.LEAVE,
+      entityId: String(id),
+      action: dto.action,
+      oldStatus: 'pending',
+      newStatus: updated.status,
+      reason: dto.note,
+    });
+    return updated;
+  }
+
+  /** A pending leave can be withdrawn by anyone who may file leave; an approved one only by an approver. */
+  async cancel(actor: AttendancePlatformUser, id: number) {
+    const leave = await this.getOwned(actor.institute_id, id);
+    if (leave.status !== 'pending' && leave.status !== 'approved') {
+      throw new BusinessException('LEAVE_NOT_CANCELLABLE', `Leave #${id} is already ${leave.status}`, undefined, 409);
+    }
+    if (leave.status === 'approved' && !(await this.access.hasPermission(actor, 'leaves', 'approve'))) {
+      throw new ForbiddenException('Only an approver can cancel an approved leave');
+    }
+    const row = await this.prisma.$transaction(async (tx) => {
+      const updated = await tx.attendanceLeave.update({
+        where: { leave_id: id },
+        data: { status: 'cancelled', decided_by: actor.eddva_user_id, decided_at: new Date() },
+        include: LEAVE_INCLUDE,
+      });
+      // Undo the absent → leave conversion that approving this leave made.
+      if (leave.status === 'approved') {
+        const marker = `Approved leave #${id}`;
+        if (leave.person_type === 'student') {
+          await tx.attendanceStudentRecord.updateMany({
+            where: { student_id: leave.student_id!, subject_key: 0, status: 'leave', remarks: marker },
+            data: { status: 'absent', remarks: `Leave #${id} cancelled` },
+          });
+        } else {
+          await tx.attendanceStaffRecord.updateMany({
+            where: { employee_id: leave.employee_id!, status: 'leave', remarks: marker },
+            data: { status: 'absent', remarks: `Leave #${id} cancelled` },
+          });
+        }
+      }
+      return updated;
+    });
+    await this.audit.log(actor, {
+      entityType: ATTENDANCE_ENTITY.LEAVE,
+      entityId: String(id),
+      action: 'cancel',
+      oldStatus: leave.status,
+      newStatus: 'cancelled',
+    });
+    return row;
+  }
+}
