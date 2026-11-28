@@ -7,6 +7,7 @@ import {
   MaxLength,
   Min,
 } from 'class-validator';
+import { Type } from 'class-transformer';
 import { ApiProperty, ApiPropertyOptional, PartialType } from '@nestjs/swagger';
 
 export class CreateAdmissionProgramDto {
@@ -39,6 +40,13 @@ export class CreateAdmissionProgramDto {
   @IsString()
   @MaxLength(1000)
   eligibility_criteria?: string;
+
+  @ApiPropertyOptional({ example: 1, description: 'Branch/campus this class runs in (used for branch-wise fees). null clears it.', nullable: true })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  branch_id?: number | null;
 }
 
 export class UpdateAdmissionProgramDto extends PartialType(
