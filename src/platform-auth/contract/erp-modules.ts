@@ -10,7 +10,7 @@ export const ERP_MODULES: Record<string, { name: string; legacyPath: string | nu
   },
   "erp.sales": {
     "name": "ERP sales pipeline",
-    "legacyPath": null
+    "legacyPath": "/sales-crm"
   },
   "erp.fees": {
     "name": "ERP student fees",

@@ -2,9 +2,9 @@
 # scripts/sync-contract-files.cjs when the contract changes.
 source: eddva-contracts
 branch: feature/new-modules-platform-signin
-commit: 37fab38bc7a68a1c114c37ab7d06f80c67529e25
-short: 37fab38
-subject: erp.attendance: module, 29 permission keys, Institute Admin and Centre Head grants
+commit: 9ee3af47cf40c8d855b5ae38ecfec3c8bce21033
+short: 9ee3af4
+subject: erp.sales: drop erp.sales.field.visit (a salesperson's own field work stays on their own sign-in)
 copied: 2026-11-28
 files:
   permission-modules.ts: permissions.yaml, the module and the allowed scopes of every permission key

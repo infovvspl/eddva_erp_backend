@@ -1115,5 +1115,260 @@ export const PERMISSION_MODULES: Record<string, { module: string; scopes: string
     "scopes": [
       "all"
     ]
+  },
+  "erp.sales.lead.view": {
+    "module": "erp.sales",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.sales.lead.manage": {
+    "module": "erp.sales",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.sales.lead.assign": {
+    "module": "erp.sales",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.sales.lead.convert": {
+    "module": "erp.sales",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.sales.lead.reopen": {
+    "module": "erp.sales",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.sales.lead.merge": {
+    "module": "erp.sales",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.sales.customer.view": {
+    "module": "erp.sales",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.sales.customer.manage": {
+    "module": "erp.sales",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.sales.contact.view": {
+    "module": "erp.sales",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.sales.contact.manage": {
+    "module": "erp.sales",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.sales.activity.view": {
+    "module": "erp.sales",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.sales.activity.manage": {
+    "module": "erp.sales",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.sales.task.view": {
+    "module": "erp.sales",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.sales.task.manage": {
+    "module": "erp.sales",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.sales.task.assign": {
+    "module": "erp.sales",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.sales.task.sweep": {
+    "module": "erp.sales",
+    "scopes": [
+      "all"
+    ]
+  },
+  "erp.sales.sale.view": {
+    "module": "erp.sales",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.sales.sale.manage": {
+    "module": "erp.sales",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.sales.commission.view": {
+    "module": "erp.sales",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.sales.commission.calculate": {
+    "module": "erp.sales",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.sales.commission.approve": {
+    "module": "erp.sales",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.sales.commission.pay": {
+    "module": "erp.sales",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.sales.commission_plan.view": {
+    "module": "erp.sales",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.sales.commission_plan.manage": {
+    "module": "erp.sales",
+    "scopes": [
+      "all"
+    ]
+  },
+  "erp.sales.target.view": {
+    "module": "erp.sales",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.sales.target.manage": {
+    "module": "erp.sales",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.sales.team.view": {
+    "module": "erp.sales",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.sales.team.manage": {
+    "module": "erp.sales",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.sales.field.view": {
+    "module": "erp.sales",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.sales.field.review": {
+    "module": "erp.sales",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.sales.field.location": {
+    "module": "erp.sales",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.sales.field.manage": {
+    "module": "erp.sales",
+    "scopes": [
+      "all"
+    ]
+  },
+  "erp.sales.dashboard.view": {
+    "module": "erp.sales",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.sales.report.view": {
+    "module": "erp.sales",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.sales.notification.view": {
+    "module": "erp.sales",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.sales.lookup.view": {
+    "module": "erp.sales",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.sales.lookup.manage": {
+    "module": "erp.sales",
+    "scopes": [
+      "all"
+    ]
   }
 };
