@@ -11,6 +11,8 @@ import { ATTENDANCE_ENTITY } from '../common/attendance-entities';
 import { BusinessException } from '../common/business-exception';
 import { buildMeta, parsePagination } from '../common/pagination.util';
 import { AttendancePlatformUser } from '../auth/attendance-auth.service';
+import type { AttActor } from '../common/att-actor';
+import { AttendanceScopeService } from '../common/attendance-scope.service';
 import { AttendanceSettingsService } from '../setup/settings.service';
 import { AttendanceCalendarService } from '../setup/calendar.service';
 import { HHMM_PATTERN, eachDay, localParts, monthRange, toDateOnly, ymd } from '../common/attendance-time.util';
@@ -99,6 +101,7 @@ export class StaffAttendanceService {
     private readonly engine: AttendanceEngineService,
     private readonly settings: AttendanceSettingsService,
     private readonly calendar: AttendanceCalendarService,
+    private readonly scope: AttendanceScopeService,
   ) {}
 
   private async assertNotFuture(instituteId: string, date: string) {
@@ -118,10 +121,12 @@ export class StaffAttendanceService {
 
   // ── Register ───────────────────────────────────────────────────────────────
 
-  async sheet(instituteId: string, date: string, q: { branch_id?: number; employee_type?: AttendanceEmployeeType }) {
+  async sheet(actor: AttActor, date: string, q: { branch_id?: number; employee_type?: AttendanceEmployeeType }) {
+    const instituteId = actor.institute_id;
     const day = toDateOnly(date);
+    const r = await this.scope.reachOf(actor);
     const employees = await this.prisma.attendanceEmployee.findMany({
-      where: { institute_id: instituteId, status: 'active', ...this.employeeFilter(q) },
+      where: { AND: [this.scope.employee(r)], institute_id: instituteId, status: 'active', ...this.employeeFilter(q) },
       orderBy: [{ name: 'asc' }],
       select: { employee_id: true, employee_code: true, name: true, employee_type: true, department: true, designation: true, branch_id: true },
     });
@@ -152,7 +157,7 @@ export class StaffAttendanceService {
 
   // ── Manual marking ─────────────────────────────────────────────────────────
 
-  async mark(actor: AttendancePlatformUser, dto: MarkStaffAttendanceDto) {
+  async mark(actor: AttActor, dto: MarkStaffAttendanceDto) {
     const instituteId = actor.institute_id;
     const date = dto.date.slice(0, 10);
     await this.assertNotFuture(instituteId, date);
@@ -160,10 +165,12 @@ export class StaffAttendanceService {
 
     const ids = dto.entries.map((e) => e.employee_id);
     if (new Set(ids).size !== ids.length) throw new BadRequestException('An employee appears more than once in entries');
+    const r = await this.scope.reachOf(actor);
     const employees = await this.prisma.attendanceEmployee.findMany({
-      where: { institute_id: instituteId, employee_id: { in: ids } },
-      select: { employee_id: true, status: true },
+      where: { AND: [{ institute_id: instituteId, employee_id: { in: ids } }, this.scope.employee(r)] },
+      select: { employee_id: true, status: true, branch_id: true },
     });
+    for (const branchId of new Set(employees.map((e) => e.branch_id))) await this.scope.assertWritable(actor, branchId);
     const known = new Map(employees.map((e) => [e.employee_id, e]));
     const unknown = ids.filter((id) => !known.has(id));
     if (unknown.length) throw new NotFoundException(`Employees not found: ${unknown.join(', ')}`);
@@ -239,11 +246,13 @@ export class StaffAttendanceService {
     return { saved: ops.length, pending_approval: pending, skipped };
   }
 
-  async punch(actor: AttendancePlatformUser, dto: StaffPunchDto) {
+  async punch(actor: AttActor, dto: StaffPunchDto) {
+    const r = await this.scope.reachOf(actor);
     const employee = await this.prisma.attendanceEmployee.findFirst({
-      where: { employee_id: dto.employee_id, institute_id: actor.institute_id },
+      where: { AND: [{ employee_id: dto.employee_id, institute_id: actor.institute_id }, this.scope.employee(r)] },
     });
     if (!employee) throw new NotFoundException(`Employee #${dto.employee_id} not found`);
+    await this.scope.assertWritable(actor, employee.branch_id);
     if (employee.status !== 'active') throw new BusinessException('EMPLOYEE_INACTIVE', 'Employee is inactive');
     const at = dto.at ? new Date(dto.at) : new Date();
     if (at.getTime() > Date.now() + 5 * 60000) throw new BusinessException('FUTURE_TIME', 'Cannot record a time in the future');
@@ -258,10 +267,12 @@ export class StaffAttendanceService {
 
   // ── Approval workflow ──────────────────────────────────────────────────────
 
-  async pending(instituteId: string, q: QueryStaffPendingDto) {
+  async pending(actor: AttActor, q: QueryStaffPendingDto) {
     const { skip, take, page, limit } = parsePagination(q);
+    const r = await this.scope.reachOf(actor);
     const where: Prisma.AttendanceStaffRecordWhereInput = {
-      institute_id: instituteId,
+      AND: [{ employee: this.scope.employee(r) }],
+      institute_id: actor.institute_id,
       approval_status: 'pending',
       ...(q.date ? { attendance_date: toDateOnly(q.date) } : {}),
       ...(q.branch_id ? { employee: { branch_id: q.branch_id } } : {}),
@@ -279,12 +290,14 @@ export class StaffAttendanceService {
     return { data: rows, pagination: buildMeta(total, page, limit) };
   }
 
-  async decide(actor: AttendancePlatformUser, recordIds: number[], action: 'approve' | 'reject') {
+  async decide(actor: AttActor, recordIds: number[], action: 'approve' | 'reject') {
+    const r = await this.scope.reachOf(actor);
     const rows = await this.prisma.attendanceStaffRecord.findMany({
-      where: { institute_id: actor.institute_id, record_id: { in: recordIds }, approval_status: 'pending' },
-      select: { record_id: true },
+      where: { institute_id: actor.institute_id, employee: this.scope.employee(r), record_id: { in: recordIds }, approval_status: 'pending' },
+      select: { record_id: true, employee: { select: { branch_id: true } } },
     });
     if (rows.length === 0) throw new BusinessException('NOTHING_TO_DECIDE', 'None of those records are pending');
+    for (const branchId of new Set(rows.map((x) => x.employee.branch_id))) await this.scope.assertWritable(actor, branchId);
     const approve = action === 'approve';
     const result = await this.prisma.attendanceStaffRecord.updateMany({
       where: { institute_id: actor.institute_id, record_id: { in: rows.map((r) => r.record_id) }, approval_status: 'pending' },
@@ -359,10 +372,13 @@ export class StaffAttendanceService {
     return result;
   }
 
-  async monthlySummary(instituteId: string, year: number, month: number, q: { branch_id?: number; employee_type?: AttendanceEmployeeType; employee_id?: number }) {
+  async monthlySummary(actor: AttActor, year: number, month: number, q: { branch_id?: number; employee_type?: AttendanceEmployeeType; employee_id?: number }) {
+    const instituteId = actor.institute_id;
+    const r = await this.scope.reachOf(actor);
     const { from, to } = monthRange(year, month);
     const employees = await this.prisma.attendanceEmployee.findMany({
       where: {
+        AND: [this.scope.employee(r)],
         institute_id: instituteId,
         status: 'active',
         ...this.employeeFilter(q),
@@ -389,9 +405,11 @@ export class StaffAttendanceService {
     };
   }
 
-  async history(instituteId: string, employeeId: number, from: string, to: string) {
+  async history(actor: AttActor, employeeId: number, from: string, to: string) {
+    const instituteId = actor.institute_id;
+    const r = await this.scope.reachOf(actor);
     const employee = await this.prisma.attendanceEmployee.findFirst({
-      where: { employee_id: employeeId, institute_id: instituteId },
+      where: { AND: [{ employee_id: employeeId, institute_id: instituteId }, this.scope.employee(r)] },
       include: { branch: { select: { name: true } } },
     });
     if (!employee) throw new NotFoundException(`Employee #${employeeId} not found`);
@@ -417,10 +435,12 @@ export class StaffAttendanceService {
   }
 
   /** Counts for one date, used by the dashboard and the daily staff report. */
-  async daily(instituteId: string, date: string, q: { branch_id?: number; employee_type?: AttendanceEmployeeType }) {
+  async daily(actor: AttActor, date: string, q: { branch_id?: number; employee_type?: AttendanceEmployeeType }) {
+    const instituteId = actor.institute_id;
+    const r = await this.scope.reachOf(actor);
     const day = toDateOnly(date);
     const employees = await this.prisma.attendanceEmployee.findMany({
-      where: { institute_id: instituteId, status: 'active', ...this.employeeFilter(q) },
+      where: { AND: [this.scope.employee(r)], institute_id: instituteId, status: 'active', ...this.employeeFilter(q) },
       select: { employee_id: true },
     });
     const ids = employees.map((e) => e.employee_id);

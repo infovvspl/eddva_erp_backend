@@ -9,6 +9,16 @@ import { AttendanceCalendarService } from '../setup/calendar.service';
 import { StaffScopeQueryDto } from '../common/scope.dto';
 import { attendancePercentage, localParts, monthRange, toDateOnly, ymd } from '../common/attendance-time.util';
 import { connectivityOf } from '../biometric/biometric.service';
+import type { AttActor } from '../common/att-actor';
+import { AttendanceScopeService } from '../common/attendance-scope.service';
+import type { AttReach } from '../common/attendance-scope.service';
+
+/** What every report builder works with: who asked, their institute, and the branches they reach. */
+interface Ctx {
+  actor: AttActor;
+  instituteId: string;
+  r: AttReach;
+}
 
 export interface ReportColumn {
   key: string;
@@ -61,6 +71,7 @@ export class AttendanceReportsService {
     private readonly staff: StaffAttendanceService,
     private readonly settings: AttendanceSettingsService,
     private readonly calendar: AttendanceCalendarService,
+    private readonly scope: AttendanceScopeService,
   ) {}
 
   private async today(instituteId: string): Promise<string> {
@@ -80,35 +91,38 @@ export class AttendanceReportsService {
     return { today, year, month, from, to, label: q.from || q.to ? `${ymd(from)} to ${ymd(to)}` : `${MONTHS[month - 1]} ${year}` };
   }
 
-  async build(instituteId: string, report: string, q: StaffScopeQueryDto): Promise<ReportTable> {
+  async build(actor: AttActor, report: string, q: StaffScopeQueryDto): Promise<ReportTable> {
     if (!(REPORT_KEYS as readonly string[]).includes(report)) {
       throw new NotFoundException(`Unknown report "${report}". Available: ${REPORT_KEYS.join(', ')}`);
     }
+    // Every report is read through the caller's branches: one reach, worked out once per request.
+    const c: Ctx = { actor, instituteId: actor.institute_id, r: await this.scope.reachOf(actor, 'erp.attendance.report.view') };
     switch (report as ReportKey) {
-      case 'student-daily': return this.studentDaily(instituteId, q);
-      case 'student-monthly': return this.studentMonthly(instituteId, q, false);
-      case 'student-defaulters': return this.studentMonthly(instituteId, q, true);
-      case 'student-wise': return this.studentWise(instituteId, q);
-      case 'class-wise': return this.classWise(instituteId, q);
-      case 'student-absent': return this.studentAbsent(instituteId, q);
-      case 'attendance-percentage': return this.attendancePercentageReport(instituteId, q);
-      case 'staff-wise': return this.staffWise(instituteId, q);
-      case 'staff-late-early': return this.staffLateEarly(instituteId, q);
-      case 'biometric-device': return this.biometricDevice(instituteId, q);
-      case 'student-history': return this.studentHistory(instituteId, q);
-      case 'student-late-early': return this.studentLateEarly(instituteId, q);
-      case 'branch-wise': return this.branchWise(instituteId, q);
-      case 'staff-daily': return this.staffDaily(instituteId, q);
-      case 'staff-monthly': return this.staffMonthly(instituteId, q);
-      case 'staff-history': return this.staffHistory(instituteId, q);
+      case 'student-daily': return this.studentDaily(c, q);
+      case 'student-monthly': return this.studentMonthly(c, q, false);
+      case 'student-defaulters': return this.studentMonthly(c, q, true);
+      case 'student-wise': return this.studentWise(c, q);
+      case 'class-wise': return this.classWise(c, q);
+      case 'student-absent': return this.studentAbsent(c, q);
+      case 'attendance-percentage': return this.attendancePercentageReport(c, q);
+      case 'staff-wise': return this.staffWise(c, q);
+      case 'staff-late-early': return this.staffLateEarly(c, q);
+      case 'biometric-device': return this.biometricDevice(c, q);
+      case 'student-history': return this.studentHistory(c, q);
+      case 'student-late-early': return this.studentLateEarly(c, q);
+      case 'branch-wise': return this.branchWise(c, q);
+      case 'staff-daily': return this.staffDaily(c, q);
+      case 'staff-monthly': return this.staffMonthly(c, q);
+      case 'staff-history': return this.staffHistory(c, q);
     }
   }
 
   // ── Report builders ────────────────────────────────────────────────────────
 
-  private async studentDaily(instituteId: string, q: StaffScopeQueryDto): Promise<ReportTable> {
+  private async studentDaily(c: Ctx, q: StaffScopeQueryDto): Promise<ReportTable> {
+    const instituteId = c.instituteId;
     const date = q.date ?? (await this.today(instituteId));
-    const d = await this.students.daily(instituteId, date, q);
+    const d = await this.students.daily(c.actor, date, q);
     return {
       report: 'student-daily',
       title: 'Student Attendance — Daily (Class & Section wise)',
@@ -124,9 +138,10 @@ export class AttendanceReportsService {
     };
   }
 
-  private async studentMonthly(instituteId: string, q: StaffScopeQueryDto, defaultersOnly: boolean): Promise<ReportTable> {
+  private async studentMonthly(c: Ctx, q: StaffScopeQueryDto, defaultersOnly: boolean): Promise<ReportTable> {
+    const instituteId = c.instituteId;
     const p = await this.period(instituteId, q);
-    const m = await this.students.monthly(instituteId, p.year, p.month, q);
+    const m = await this.students.monthly(c.actor, p.year, p.month, q);
     const rows = defaultersOnly ? m.students.filter((s) => s.below_threshold) : m.students;
     return {
       report: defaultersOnly ? 'student-defaulters' : 'student-monthly',
@@ -144,10 +159,11 @@ export class AttendanceReportsService {
     };
   }
 
-  private async studentHistory(instituteId: string, q: StaffScopeQueryDto): Promise<ReportTable> {
+  private async studentHistory(c: Ctx, q: StaffScopeQueryDto): Promise<ReportTable> {
+    const instituteId = c.instituteId;
     if (!q.student_id) throw new BadRequestException('student_id is required for the student-history report');
     const p = await this.period(instituteId, q);
-    const h = await this.students.history(instituteId, q.student_id, ymd(p.from), ymd(p.to));
+    const h = await this.students.history(c.actor, q.student_id, ymd(p.from), ymd(p.to));
     return {
       report: 'student-history',
       title: `Attendance History — ${h.student.name}`,
@@ -172,10 +188,12 @@ export class AttendanceReportsService {
     };
   }
 
-  private async studentLateEarly(instituteId: string, q: StaffScopeQueryDto): Promise<ReportTable> {
+  private async studentLateEarly(c: Ctx, q: StaffScopeQueryDto): Promise<ReportTable> {
+    const instituteId = c.instituteId;
     const p = await this.period(instituteId, q);
     const records = await this.prisma.attendanceStudentRecord.findMany({
       where: {
+        AND: [{ section: this.scope.section(c.r) }],
         institute_id: instituteId,
         subject_key: 0,
         approval_status: 'approved',
@@ -211,16 +229,20 @@ export class AttendanceReportsService {
     };
   }
 
-  private async branchWise(instituteId: string, q: StaffScopeQueryDto): Promise<ReportTable> {
+  private async branchWise(c: Ctx, q: StaffScopeQueryDto): Promise<ReportTable> {
+    const instituteId = c.instituteId;
     const p = await this.period(instituteId, q);
     const [branches, students, employees] = await Promise.all([
-      this.prisma.attendanceBranch.findMany({ where: { institute_id: instituteId, ...(q.branch_id ? { branch_id: q.branch_id } : {}) }, orderBy: { name: 'asc' } }),
+      this.prisma.attendanceBranch.findMany({
+        where: { institute_id: instituteId, ...(c.r.unrestricted ? {} : { branch_id: { in: c.r.ids } }), ...(q.branch_id ? { branch_id: q.branch_id } : {}) },
+        orderBy: { name: 'asc' },
+      }),
       this.prisma.attendanceStudent.findMany({
-        where: { institute_id: instituteId, status: 'active' },
+        where: { AND: [this.scope.student(c.r)], institute_id: instituteId, status: 'active' },
         select: { student_id: true, section: { select: { class: { select: { branch_id: true } } } } },
       }),
       this.prisma.attendanceEmployee.findMany({
-        where: { institute_id: instituteId, status: 'active' },
+        where: { AND: [this.scope.employee(c.r)], institute_id: instituteId, status: 'active' },
         select: { employee_id: true, branch_id: true },
       }),
     ]);
@@ -271,9 +293,10 @@ export class AttendanceReportsService {
     };
   }
 
-  private async staffDaily(instituteId: string, q: StaffScopeQueryDto): Promise<ReportTable> {
+  private async staffDaily(c: Ctx, q: StaffScopeQueryDto): Promise<ReportTable> {
+    const instituteId = c.instituteId;
     const date = q.date ?? (await this.today(instituteId));
-    const sheet = await this.staff.sheet(instituteId, date, q);
+    const sheet = await this.staff.sheet(c.actor, date, q);
     return {
       report: 'staff-daily',
       title: 'Staff Attendance — Daily',
@@ -301,9 +324,10 @@ export class AttendanceReportsService {
     };
   }
 
-  private async staffMonthly(instituteId: string, q: StaffScopeQueryDto): Promise<ReportTable> {
+  private async staffMonthly(c: Ctx, q: StaffScopeQueryDto): Promise<ReportTable> {
+    const instituteId = c.instituteId;
     const p = await this.period(instituteId, q);
-    const m = await this.staff.monthlySummary(instituteId, p.year, p.month, q);
+    const m = await this.staff.monthlySummary(c.actor, p.year, p.month, q);
     return {
       report: 'staff-monthly',
       title: 'Staff Attendance — Monthly Summary',
@@ -321,10 +345,11 @@ export class AttendanceReportsService {
     };
   }
 
-  private async staffHistory(instituteId: string, q: StaffScopeQueryDto): Promise<ReportTable> {
+  private async staffHistory(c: Ctx, q: StaffScopeQueryDto): Promise<ReportTable> {
+    const instituteId = c.instituteId;
     if (!q.employee_id) throw new BadRequestException('employee_id is required for the staff-history report');
     const p = await this.period(instituteId, q);
-    const h = await this.staff.history(instituteId, q.employee_id, ymd(p.from), ymd(p.to));
+    const h = await this.staff.history(c.actor, q.employee_id, ymd(p.from), ymd(p.to));
     return {
       report: 'staff-history',
       title: `Attendance History — ${h.employee.name}`,
@@ -354,9 +379,11 @@ export class AttendanceReportsService {
   // ── Range-based student reports ────────────────────────────────────────────
 
   /** Active students in scope, with the labels the reports show. */
-  private scopedStudents(instituteId: string, q: StaffScopeQueryDto) {
+  private scopedStudents(c: Ctx, q: StaffScopeQueryDto) {
+    const instituteId = c.instituteId;
     return this.prisma.attendanceStudent.findMany({
       where: {
+        AND: [this.scope.student(c.r)],
         institute_id: instituteId,
         status: 'active',
         ...(q.section_id ? { section_id: q.section_id } : {}),
@@ -372,8 +399,9 @@ export class AttendanceReportsService {
     });
   }
 
-  private async studentRangeRows(instituteId: string, q: StaffScopeQueryDto, from: Date, to: Date) {
-    const students = await this.scopedStudents(instituteId, q);
+  private async studentRangeRows(c: Ctx, q: StaffScopeQueryDto, from: Date, to: Date) {
+    const instituteId = c.instituteId;
+    const students = await this.scopedStudents(c, q);
     const summaries = await this.students.summarize(instituteId, students.map((s) => s.student_id), from, to, q.subject_id);
     return students.map((s) => ({
       student_id: s.student_id,
@@ -387,7 +415,8 @@ export class AttendanceReportsService {
     }));
   }
 
-  private async studentWise(instituteId: string, q: StaffScopeQueryDto): Promise<ReportTable> {
+  private async studentWise(c: Ctx, q: StaffScopeQueryDto): Promise<ReportTable> {
+    const instituteId = c.instituteId;
     const p = await this.period(instituteId, q);
     return {
       report: 'student-wise',
@@ -401,14 +430,15 @@ export class AttendanceReportsService {
         { key: 'late', label: 'Late', numeric: true }, { key: 'early_departure', label: 'Early Dep.', numeric: true },
         { key: 'percentage', label: 'Attendance %', numeric: true },
       ],
-      rows: await this.studentRangeRows(instituteId, q, p.from, p.to),
+      rows: await this.studentRangeRows(c, q, p.from, p.to),
     };
   }
 
-  private async classWise(instituteId: string, q: StaffScopeQueryDto): Promise<ReportTable> {
+  private async classWise(c: Ctx, q: StaffScopeQueryDto): Promise<ReportTable> {
+    const instituteId = c.instituteId;
     const p = await this.period(instituteId, q);
-    const rows = await this.studentRangeRows(instituteId, q, p.from, p.to);
-    const students = await this.scopedStudents(instituteId, q);
+    const rows = await this.studentRangeRows(c, q, p.from, p.to);
+    const students = await this.scopedStudents(c, q);
     const classOf = new Map(students.map((s) => [s.student_id, s.section.class]));
     const groups = new Map<number, { branch: string; class: string; students: number; present: number; absent: number; half_day: number; leave: number; late: number }>();
     for (const r of rows) {
@@ -431,10 +461,11 @@ export class AttendanceReportsService {
     };
   }
 
-  private async attendancePercentageReport(instituteId: string, q: StaffScopeQueryDto): Promise<ReportTable> {
+  private async attendancePercentageReport(c: Ctx, q: StaffScopeQueryDto): Promise<ReportTable> {
+    const instituteId = c.instituteId;
     const p = await this.period(instituteId, q);
     const threshold = Number((await this.settings.get(instituteId)).low_attendance_threshold);
-    const rows = (await this.studentRangeRows(instituteId, q, p.from, p.to))
+    const rows = (await this.studentRangeRows(c, q, p.from, p.to))
       .sort((a, b) => (a.percentage ?? 101) - (b.percentage ?? 101) || a.name.localeCompare(b.name))
       .map((r, i) => ({
         rank: i + 1,
@@ -456,11 +487,13 @@ export class AttendanceReportsService {
     };
   }
 
-  private async studentAbsent(instituteId: string, q: StaffScopeQueryDto): Promise<ReportTable> {
+  private async studentAbsent(c: Ctx, q: StaffScopeQueryDto): Promise<ReportTable> {
+    const instituteId = c.instituteId;
     const p = await this.period(instituteId, q);
     const date = q.date ? toDateOnly(q.date) : null;
     const records = await this.prisma.attendanceStudentRecord.findMany({
       where: {
+        AND: [{ section: this.scope.section(c.r) }],
         institute_id: instituteId,
         subject_key: 0,
         status: 'absent',
@@ -500,10 +533,12 @@ export class AttendanceReportsService {
 
   // ── Range-based staff reports ──────────────────────────────────────────────
 
-  private async staffWise(instituteId: string, q: StaffScopeQueryDto): Promise<ReportTable> {
+  private async staffWise(c: Ctx, q: StaffScopeQueryDto): Promise<ReportTable> {
+    const instituteId = c.instituteId;
     const p = await this.period(instituteId, q);
     const employees = await this.prisma.attendanceEmployee.findMany({
       where: {
+        AND: [this.scope.employee(c.r)],
         institute_id: instituteId,
         status: 'active',
         ...(q.branch_id ? { branch_id: q.branch_id } : {}),
@@ -533,10 +568,12 @@ export class AttendanceReportsService {
     };
   }
 
-  private async staffLateEarly(instituteId: string, q: StaffScopeQueryDto): Promise<ReportTable> {
+  private async staffLateEarly(c: Ctx, q: StaffScopeQueryDto): Promise<ReportTable> {
+    const instituteId = c.instituteId;
     const p = await this.period(instituteId, q);
     const records = await this.prisma.attendanceStaffRecord.findMany({
       where: {
+        AND: [{ employee: this.scope.employee(c.r) }],
         institute_id: instituteId,
         approval_status: 'approved',
         attendance_date: { gte: p.from, lte: p.to },
@@ -576,12 +613,13 @@ export class AttendanceReportsService {
 
   // ── Biometric ──────────────────────────────────────────────────────────────
 
-  private async biometricDevice(instituteId: string, q: StaffScopeQueryDto): Promise<ReportTable> {
+  private async biometricDevice(c: Ctx, q: StaffScopeQueryDto): Promise<ReportTable> {
+    const instituteId = c.instituteId;
     const p = await this.period(instituteId, q);
     const upTo = new Date(p.to.getTime() + 24 * 60 * 60000);
     const settings = await this.settings.get(instituteId);
     const devices = await this.prisma.attendanceBiometricDevice.findMany({
-      where: { institute_id: instituteId, ...(q.branch_id ? { branch_id: q.branch_id } : {}) },
+      where: { AND: [this.scope.device(c.r)], institute_id: instituteId, ...(q.branch_id ? { branch_id: q.branch_id } : {}) },
       include: { branch: { select: { name: true } } },
       orderBy: { name: 'asc' },
     });

@@ -1,4 +1,4 @@
-import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { ConflictException, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import { AttendanceEmployeeType, AttendanceRosterStatus, Prisma } from '@prisma/client';
 import { randomBytes } from 'crypto';
 import * as QRCode from 'qrcode';
@@ -10,6 +10,8 @@ import { AttendanceAuditService } from '../common/attendance-audit.service';
 import { ATTENDANCE_ENTITY } from '../common/attendance-entities';
 import { buildMeta, parsePagination } from '../common/pagination.util';
 import { AttendancePlatformUser } from '../auth/attendance-auth.service';
+import type { AttActor } from '../common/att-actor';
+import { AttendanceScopeService } from '../common/attendance-scope.service';
 
 const QR_PREFIX = 'ATT-';
 const newQrToken = () => QR_PREFIX + randomBytes(16).toString('hex');
@@ -189,14 +191,24 @@ export class AttendanceRosterService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AttendanceAuditService,
+    private readonly scope: AttendanceScopeService,
   ) {}
+
+  /** An edit never moves a record to another branch on a platform sign-in. */
+  private noBranchMove(actor: AttActor, from: number, to: number | undefined, what: string): void {
+    if (actor.platform && to !== undefined && to !== from) {
+      throw new UnprocessableEntityException({ message: `${what} cannot be moved to another branch.`, error: 'BRANCH_CHANGE_NOT_ALLOWED' });
+    }
+  }
 
   // ── Students ───────────────────────────────────────────────────────────────
 
-  async listStudents(instituteId: string, q: QueryStudentsDto) {
+  async listStudents(actor: AttActor, q: QueryStudentsDto) {
     const { skip, take, page, limit } = parsePagination(q);
+    const r = await this.scope.reachOf(actor);
     const where: Prisma.AttendanceStudentWhereInput = {
-      institute_id: instituteId,
+      AND: [this.scope.student(r)],
+      institute_id: actor.institute_id,
       ...(q.section_id ? { section_id: q.section_id } : {}),
       ...(q.unmapped === 'true' ? { biometric_id: null } : {}),
       ...(q.status ? { status: q.status } : {}),
@@ -226,22 +238,29 @@ export class AttendanceRosterService {
     return { data: rows.map(withoutQr), pagination: buildMeta(total, page, limit) };
   }
 
-  async getStudent(instituteId: string, id: number) {
-    return withoutQr(await this.findStudent(instituteId, id));
+  async getStudent(actor: AttActor, id: number) {
+    return withoutQr(await this.findStudent(actor, id));
   }
 
-  private async findStudent(instituteId: string, id: number) {
+  private async findStudent(actor: AttActor, id: number) {
+    const r = await this.scope.reachOf(actor);
     const row = await this.prisma.attendanceStudent.findFirst({
-      where: { student_id: id, institute_id: instituteId },
+      where: { AND: [{ student_id: id, institute_id: actor.institute_id }, this.scope.student(r)] },
       include: STUDENT_INCLUDE,
     });
     if (!row) throw new NotFoundException(`Student #${id} not found`);
     return row;
   }
 
-  private async assertSection(instituteId: string, sectionId: number) {
-    const s = await this.prisma.attendanceSection.findFirst({ where: { section_id: sectionId, institute_id: instituteId } });
+  /** The section must exist and, on a platform sign-in, sit in a branch the person reaches. Returns its branch. */
+  private async assertSection(actor: AttActor, sectionId: number): Promise<number> {
+    const r = await this.scope.reachOf(actor);
+    const s = await this.prisma.attendanceSection.findFirst({
+      where: { AND: [{ section_id: sectionId, institute_id: actor.institute_id }, this.scope.section(r)] },
+      select: { class: { select: { branch_id: true } } },
+    });
     if (!s) throw new NotFoundException(`Section #${sectionId} not found`);
+    return s.class.branch_id;
   }
 
   private uniqueMessage(e: Prisma.PrismaClientKnownRequestError, dto: { admission_no?: string; biometric_id?: string }) {
@@ -250,8 +269,9 @@ export class AttendanceRosterService {
     return `Admission number "${dto.admission_no}" already exists`;
   }
 
-  async createStudent(actor: AttendancePlatformUser, dto: CreateStudentDto) {
-    await this.assertSection(actor.institute_id, dto.section_id);
+  async createStudent(actor: AttActor, dto: CreateStudentDto) {
+    const branchId = await this.assertSection(actor, dto.section_id);
+    await this.scope.assertWritable(actor, branchId);
     try {
       const row = await this.prisma.attendanceStudent.create({
         data: { institute_id: actor.institute_id, ...dto, qr_token: newQrToken() },
@@ -266,13 +286,15 @@ export class AttendanceRosterService {
   }
 
   /** Best-effort import: rows that fail validation of uniqueness are reported, the rest are created. */
-  async bulkCreateStudents(actor: AttendancePlatformUser, dto: BulkCreateStudentsDto) {
+  async bulkCreateStudents(actor: AttActor, dto: BulkCreateStudentsDto) {
     const sectionIds = [...new Set(dto.students.map((s) => s.section_id))];
+    const r = await this.scope.reachOf(actor);
     const sections = await this.prisma.attendanceSection.findMany({
-      where: { institute_id: actor.institute_id, section_id: { in: sectionIds } },
-      select: { section_id: true },
+      where: { AND: [{ institute_id: actor.institute_id, section_id: { in: sectionIds } }, this.scope.section(r)] },
+      select: { section_id: true, class: { select: { branch_id: true } } },
     });
     const validSections = new Set(sections.map((s) => s.section_id));
+    for (const branchId of new Set(sections.map((s) => s.class.branch_id))) await this.scope.assertWritable(actor, branchId);
 
     const created: number[] = [];
     const skipped: Array<{ admission_no: string; reason: string }> = [];
@@ -300,9 +322,13 @@ export class AttendanceRosterService {
     return { created_count: created.length, skipped_count: skipped.length, skipped };
   }
 
-  async updateStudent(actor: AttendancePlatformUser, id: number, dto: UpdateStudentDto) {
-    await this.findStudent(actor.institute_id, id);
-    if (dto.section_id) await this.assertSection(actor.institute_id, dto.section_id);
+  async updateStudent(actor: AttActor, id: number, dto: UpdateStudentDto) {
+    const existing = await this.findStudent(actor, id);
+    await this.scope.assertWritable(actor, existing.section.class.branch_id);
+    if (dto.section_id) {
+      const to = await this.assertSection(actor, dto.section_id);
+      this.noBranchMove(actor, existing.section.class.branch_id, to, 'A student');
+    }
     try {
       const row = await this.prisma.attendanceStudent.update({ where: { student_id: id }, data: dto, include: STUDENT_INCLUDE });
       await this.audit.log(actor, { entityType: ATTENDANCE_ENTITY.STUDENT, entityId: String(id), action: 'update' });
@@ -314,8 +340,9 @@ export class AttendanceRosterService {
   }
 
   /** Students with attendance history are deactivated rather than deleted. */
-  async deleteStudent(actor: AttendancePlatformUser, id: number) {
-    await this.findStudent(actor.institute_id, id);
+  async deleteStudent(actor: AttActor, id: number) {
+    const existing = await this.findStudent(actor, id);
+    await this.scope.assertWritable(actor, existing.section.class.branch_id);
     const history = await this.prisma.attendanceStudentRecord.count({ where: { student_id: id } });
     if (history > 0) {
       await this.prisma.attendanceStudent.update({ where: { student_id: id }, data: { status: 'inactive' } });
@@ -333,25 +360,28 @@ export class AttendanceRosterService {
   }
 
   /** The QR payload for a student plus a rendered image, for printing ID cards. */
-  async studentQr(instituteId: string, id: number) {
-    const s = await this.findStudent(instituteId, id);
+  async studentQr(actor: AttActor, id: number) {
+    const s = await this.findStudent(actor, id);
     const svg = await QRCode.toString(s.qr_token, { type: 'svg', margin: 1, width: 240 });
     return { student_id: s.student_id, name: s.name, admission_no: s.admission_no, qr_token: s.qr_token, svg };
   }
 
-  async rotateStudentQr(actor: AttendancePlatformUser, id: number) {
-    await this.findStudent(actor.institute_id, id);
+  async rotateStudentQr(actor: AttActor, id: number) {
+    const existing = await this.findStudent(actor, id);
+    await this.scope.assertWritable(actor, existing.section.class.branch_id);
     await this.prisma.attendanceStudent.update({ where: { student_id: id }, data: { qr_token: newQrToken() } });
     await this.audit.log(actor, { entityType: ATTENDANCE_ENTITY.STUDENT, entityId: String(id), action: 'rotate_qr' });
-    return this.studentQr(actor.institute_id, id);
+    return this.studentQr(actor, id);
   }
 
   // ── Employees ──────────────────────────────────────────────────────────────
 
-  async listEmployees(instituteId: string, q: QueryEmployeesDto) {
+  async listEmployees(actor: AttActor, q: QueryEmployeesDto) {
     const { skip, take, page, limit } = parsePagination(q);
+    const r = await this.scope.reachOf(actor);
     const where: Prisma.AttendanceEmployeeWhereInput = {
-      institute_id: instituteId,
+      AND: [this.scope.employee(r)],
+      institute_id: actor.institute_id,
       ...(q.branch_id ? { branch_id: q.branch_id } : {}),
       ...(q.employee_type ? { employee_type: q.employee_type } : {}),
       ...(q.unmapped === 'true' ? { biometric_id: null } : {}),
@@ -379,9 +409,10 @@ export class AttendanceRosterService {
     return { data: rows, pagination: buildMeta(total, page, limit) };
   }
 
-  async getEmployee(instituteId: string, id: number) {
+  async getEmployee(actor: AttActor, id: number) {
+    const r = await this.scope.reachOf(actor);
     const row = await this.prisma.attendanceEmployee.findFirst({
-      where: { employee_id: id, institute_id: instituteId },
+      where: { AND: [{ employee_id: id, institute_id: actor.institute_id }, this.scope.employee(r)] },
       include: {
         branch: { select: { branch_id: true, name: true, code: true } },
         assignments: { include: { shift: true }, orderBy: { effective_from: 'desc' }, take: 10 },
@@ -402,8 +433,9 @@ export class AttendanceRosterService {
     return `Employee code "${dto.employee_code}" already exists`;
   }
 
-  async createEmployee(actor: AttendancePlatformUser, dto: CreateEmployeeDto) {
+  async createEmployee(actor: AttActor, dto: CreateEmployeeDto) {
     await this.assertBranch(actor.institute_id, dto.branch_id);
+    await this.scope.branchForCreate(actor, dto.branch_id);
     try {
       const row = await this.prisma.attendanceEmployee.create({ data: { institute_id: actor.institute_id, ...dto } });
       await this.audit.log(actor, { entityType: ATTENDANCE_ENTITY.EMPLOYEE, entityId: String(row.employee_id), action: 'create' });
@@ -414,8 +446,10 @@ export class AttendanceRosterService {
     }
   }
 
-  async updateEmployee(actor: AttendancePlatformUser, id: number, dto: UpdateEmployeeDto) {
-    await this.getEmployee(actor.institute_id, id);
+  async updateEmployee(actor: AttActor, id: number, dto: UpdateEmployeeDto) {
+    const existing = await this.getEmployee(actor, id);
+    await this.scope.assertWritable(actor, existing.branch_id);
+    this.noBranchMove(actor, existing.branch_id, dto.branch_id, 'An employee');
     if (dto.branch_id) await this.assertBranch(actor.institute_id, dto.branch_id);
     try {
       const row = await this.prisma.attendanceEmployee.update({ where: { employee_id: id }, data: dto });
@@ -427,8 +461,9 @@ export class AttendanceRosterService {
     }
   }
 
-  async deleteEmployee(actor: AttendancePlatformUser, id: number) {
-    await this.getEmployee(actor.institute_id, id);
+  async deleteEmployee(actor: AttActor, id: number) {
+    const existing = await this.getEmployee(actor, id);
+    await this.scope.assertWritable(actor, existing.branch_id);
     const history = await this.prisma.attendanceStaffRecord.count({ where: { employee_id: id } });
     if (history > 0) {
       await this.prisma.attendanceEmployee.update({ where: { employee_id: id }, data: { status: 'inactive' } });

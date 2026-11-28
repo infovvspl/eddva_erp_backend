@@ -19,6 +19,8 @@ import {
   UpdateDeviceDto,
   hashDeviceKey,
 } from './biometric.service';
+import { PlatformOrLegacyGuard } from '../../platform-auth/platform-or-legacy.guard';
+import { RequirePlatformPermission } from '../../platform-auth/require-platform-permission';
 
 interface DeviceRequest extends Request {
   attendanceDevice?: { device_id: number; institute_id: string };
@@ -74,19 +76,21 @@ export class BiometricIngestController {
 
 @ApiTags('Attendance / Biometric')
 @ApiBearerAuth()
-@UseGuards(AttendanceJwtGuard, AttendancePermissionsGuard)
+@UseGuards(PlatformOrLegacyGuard(AttendanceJwtGuard, AttendancePermissionsGuard))
 @Controller('api/attendance/biometric')
 export class BiometricAdminController {
   constructor(private readonly svc: BiometricService) {}
 
   @Get('devices')
   @RequirePermission({ resource: 'biometric', action: 'read' })
+  @RequirePlatformPermission('erp.attendance.biometric.view', { scope: 'branch', anyBranch: true })
   devices(@AttendanceUser() actor: AttendancePlatformUser) {
-    return this.svc.listDevices(actor.institute_id);
+    return this.svc.listDevices(actor);
   }
 
   @Post('devices')
   @RequirePermission({ resource: 'biometric', action: 'manage' })
+  @RequirePlatformPermission('erp.attendance.biometric.manage', { scope: 'branch', anyBranch: true })
   @ApiOperation({ summary: 'Register a device. The response contains its API key — shown once.' })
   create(@AttendanceUser() actor: AttendancePlatformUser, @Body() dto: CreateDeviceDto) {
     return this.svc.createDevice(actor, dto);
@@ -94,12 +98,14 @@ export class BiometricAdminController {
 
   @Patch('devices/:id')
   @RequirePermission({ resource: 'biometric', action: 'manage' })
+  @RequirePlatformPermission('erp.attendance.biometric.manage', { scope: 'branch', anyBranch: true })
   update(@AttendanceUser() actor: AttendancePlatformUser, @Param('id', ParseIntPipe) id: number, @Body() dto: UpdateDeviceDto) {
     return this.svc.updateDevice(actor, id, dto);
   }
 
   @Post('devices/:id/rotate-key')
   @RequirePermission({ resource: 'biometric', action: 'manage' })
+  @RequirePlatformPermission('erp.attendance.biometric.manage', { scope: 'branch', anyBranch: true })
   @ApiOperation({ summary: 'Issue a new API key; the old one stops working immediately' })
   rotate(@AttendanceUser() actor: AttendancePlatformUser, @Param('id', ParseIntPipe) id: number) {
     return this.svc.rotateKey(actor, id);
@@ -107,26 +113,30 @@ export class BiometricAdminController {
 
   @Delete('devices/:id')
   @RequirePermission({ resource: 'biometric', action: 'manage' })
+  @RequirePlatformPermission('erp.attendance.biometric.manage', { scope: 'branch', anyBranch: true })
   remove(@AttendanceUser() actor: AttendancePlatformUser, @Param('id', ParseIntPipe) id: number) {
     return this.svc.removeDevice(actor, id);
   }
 
   @Get('sync-status')
   @RequirePermission({ resource: 'biometric', action: 'read' })
+  @RequirePlatformPermission('erp.attendance.biometric.view', { scope: 'branch', anyBranch: true })
   @ApiOperation({ summary: 'Connectivity, backlog and last-sync status of every device, with totals' })
   syncStatus(@AttendanceUser() actor: AttendancePlatformUser) {
-    return this.svc.syncStatus(actor.institute_id);
+    return this.svc.syncStatus(actor);
   }
 
   @Get('sync-logs')
   @RequirePermission({ resource: 'biometric', action: 'read' })
+  @RequirePlatformPermission('erp.attendance.biometric.view', { scope: 'branch', anyBranch: true })
   @ApiOperation({ summary: 'Every batch a device pushed, including failed and partial ones' })
   syncLogs(@AttendanceUser() actor: AttendancePlatformUser, @Query() q: QuerySyncLogsDto) {
-    return this.svc.listSyncLogs(actor.institute_id, q);
+    return this.svc.listSyncLogs(actor, q);
   }
 
   @Post('mappings/bulk')
   @RequirePermission({ resource: 'biometric', action: 'manage' })
+  @RequirePlatformPermission('erp.attendance.biometric.manage', { scope: 'branch', anyBranch: true })
   @ApiOperation({ summary: 'Map students (by admission no) or employees (by code) to device enrollment ids in bulk' })
   bulkMap(@AttendanceUser() actor: AttendancePlatformUser, @Body() dto: BulkMappingDto) {
     return this.svc.bulkMap(actor, dto);
@@ -134,15 +144,17 @@ export class BiometricAdminController {
 
   @Get('punch-log')
   @RequirePermission({ resource: 'biometric', action: 'read' })
+  @RequirePlatformPermission('erp.attendance.biometric.view', { scope: 'branch', anyBranch: true })
   @ApiOperation({ summary: 'Raw punch log; filter processed=false to see unmatched punches' })
   punchLog(@AttendanceUser() actor: AttendancePlatformUser, @Query() q: QueryPunchesDto) {
-    return this.svc.listPunches(actor.institute_id, q);
+    return this.svc.listPunches(actor, q);
   }
 
   @Post('punch-log/reprocess')
   @RequirePermission({ resource: 'biometric', action: 'manage' })
+  @RequirePlatformPermission('erp.attendance.biometric.manage', { scope: 'branch', anyBranch: true })
   @ApiOperation({ summary: 'Retry unmatched punches (after fixing a biometric id on the roster)' })
   reprocess(@AttendanceUser() actor: AttendancePlatformUser) {
-    return this.svc.reprocess(actor.institute_id);
+    return this.svc.reprocess(actor.institute_id, 1000, actor);
   }
 }

@@ -11,6 +11,8 @@ import { ATTENDANCE_ENTITY } from '../common/attendance-entities';
 import { BusinessException } from '../common/business-exception';
 import { buildMeta, parsePagination } from '../common/pagination.util';
 import { AttendancePlatformUser } from '../auth/attendance-auth.service';
+import type { AttActor } from '../common/att-actor';
+import { AttendanceScopeService } from '../common/attendance-scope.service';
 import { daysBetweenInclusive, toDateOnly } from '../common/attendance-time.util';
 
 export class CreateLeaveDto {
@@ -76,9 +78,18 @@ export class LeavesService {
     private readonly audit: AttendanceAuditService,
     private readonly notifications: AttendanceNotificationService,
     private readonly access: AttendanceAccessService,
+    private readonly scope: AttendanceScopeService,
   ) {}
 
-  async create(actor: AttendancePlatformUser, dto: CreateLeaveDto) {
+  /** The branch of the person a leave is about (the class of a student, the branch of an employee). */
+  private branchOf(row: {
+    student?: { section: { class: { branch_id: number } } } | null;
+    employee?: { branch_id: number } | null;
+  }): number | null {
+    return row.student?.section.class.branch_id ?? row.employee?.branch_id ?? null;
+  }
+
+  async create(actor: AttActor, dto: CreateLeaveDto) {
     const isStudent = dto.person_type === 'student';
     if (isStudent && (!dto.student_id || dto.employee_id)) throw new BadRequestException('A student leave needs student_id (and no employee_id)');
     if (!isStudent && (!dto.employee_id || dto.student_id)) throw new BadRequestException('An employee leave needs employee_id (and no student_id)');
@@ -89,13 +100,21 @@ export class LeavesService {
     if (daysBetweenInclusive(from, to) > 120) throw new BadRequestException('A leave cannot span more than 120 days');
 
     let personName: string;
+    const r = await this.scope.reachOf(actor);
     if (isStudent) {
-      const s = await this.prisma.attendanceStudent.findFirst({ where: { student_id: dto.student_id, institute_id: actor.institute_id } });
+      const s = await this.prisma.attendanceStudent.findFirst({
+        where: { AND: [{ student_id: dto.student_id, institute_id: actor.institute_id }, this.scope.student(r)] },
+        include: { section: { select: { class: { select: { branch_id: true } } } } },
+      });
       if (!s) throw new NotFoundException(`Student #${dto.student_id} not found`);
+      await this.scope.assertWritable(actor, s.section.class.branch_id);
       personName = s.name;
     } else {
-      const e = await this.prisma.attendanceEmployee.findFirst({ where: { employee_id: dto.employee_id, institute_id: actor.institute_id } });
+      const e = await this.prisma.attendanceEmployee.findFirst({
+        where: { AND: [{ employee_id: dto.employee_id, institute_id: actor.institute_id }, this.scope.employee(r)] },
+      });
       if (!e) throw new NotFoundException(`Employee #${dto.employee_id} not found`);
+      await this.scope.assertWritable(actor, e.branch_id);
       personName = e.name;
     }
 
@@ -141,10 +160,12 @@ export class LeavesService {
     return row;
   }
 
-  async list(instituteId: string, q: QueryLeavesDto) {
+  async list(actor: AttActor, q: QueryLeavesDto) {
     const { skip, take, page, limit } = parsePagination(q);
+    const r = await this.scope.reachOf(actor);
     const where: Prisma.AttendanceLeaveWhereInput = {
-      institute_id: instituteId,
+      AND: [this.scope.person(r)],
+      institute_id: actor.institute_id,
       ...(q.person_type ? { person_type: q.person_type } : {}),
       ...(q.status ? { status: q.status } : {}),
       ...(q.student_id ? { student_id: q.student_id } : {}),
@@ -157,14 +178,23 @@ export class LeavesService {
     return { data: rows, pagination: buildMeta(total, page, limit) };
   }
 
-  private async getOwned(instituteId: string, id: number) {
-    const row = await this.prisma.attendanceLeave.findFirst({ where: { leave_id: id, institute_id: instituteId } });
+  /** A leave by id. On a platform sign-in a leave of a person in a branch the caller does not reach is not found. */
+  private async getOwned(actor: AttActor, id: number) {
+    const r = await this.scope.reachOf(actor);
+    const row = await this.prisma.attendanceLeave.findFirst({
+      where: { AND: [{ leave_id: id, institute_id: actor.institute_id }, this.scope.person(r)] },
+      include: {
+        student: { select: { section: { select: { class: { select: { branch_id: true } } } } } },
+        employee: { select: { branch_id: true } },
+      },
+    });
     if (!row) throw new NotFoundException(`Leave #${id} not found`);
     return row;
   }
 
-  async decide(actor: AttendancePlatformUser, id: number, dto: DecideLeaveDto) {
-    const leave = await this.getOwned(actor.institute_id, id);
+  async decide(actor: AttActor, id: number, dto: DecideLeaveDto) {
+    const leave = await this.getOwned(actor, id);
+    await this.scope.assertWritable(actor, this.branchOf(leave));
     if (leave.status !== 'pending') {
       throw new BusinessException('LEAVE_NOT_PENDING', `Leave #${id} is already ${leave.status}`, undefined, 409);
     }
@@ -208,8 +238,9 @@ export class LeavesService {
   }
 
   /** A pending leave can be withdrawn by anyone who may file leave; an approved one only by an approver. */
-  async cancel(actor: AttendancePlatformUser, id: number) {
-    const leave = await this.getOwned(actor.institute_id, id);
+  async cancel(actor: AttActor, id: number) {
+    const leave = await this.getOwned(actor, id);
+    await this.scope.assertWritable(actor, this.branchOf(leave));
     if (leave.status !== 'pending' && leave.status !== 'approved') {
       throw new BusinessException('LEAVE_NOT_CANCELLABLE', `Leave #${id} is already ${leave.status}`, undefined, 409);
     }

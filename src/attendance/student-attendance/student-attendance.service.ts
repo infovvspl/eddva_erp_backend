@@ -11,6 +11,8 @@ import { ATTENDANCE_ENTITY } from '../common/attendance-entities';
 import { BusinessException } from '../common/business-exception';
 import { buildMeta, parsePagination } from '../common/pagination.util';
 import { AttendancePlatformUser } from '../auth/attendance-auth.service';
+import type { AttActor } from '../common/att-actor';
+import { AttendanceScopeService } from '../common/attendance-scope.service';
 import { AttendanceSettingsService } from '../setup/settings.service';
 import { AttendanceCalendarService } from '../setup/calendar.service';
 import {
@@ -125,11 +127,14 @@ export class StudentAttendanceService {
     private readonly engine: AttendanceEngineService,
     private readonly settings: AttendanceSettingsService,
     private readonly calendar: AttendanceCalendarService,
+    private readonly scope: AttendanceScopeService,
   ) {}
 
-  private async requireSection(instituteId: string, sectionId: number) {
+  /** A section by id; on a platform sign-in a section of a branch the person does not reach is not found. */
+  private async requireSection(actor: AttActor, sectionId: number) {
+    const r = await this.scope.reachOf(actor);
     const section = await this.prisma.attendanceSection.findFirst({
-      where: { section_id: sectionId, institute_id: instituteId },
+      where: { AND: [{ section_id: sectionId, institute_id: actor.institute_id }, this.scope.section(r)] },
       include: { class: { include: { branch: true } } },
     });
     if (!section) throw new NotFoundException(`Section #${sectionId} not found`);
@@ -157,8 +162,9 @@ export class StudentAttendanceService {
 
   // ── Sheet (class / section / subject-wise register) ────────────────────────
 
-  async sheet(instituteId: string, sectionId: number, date: string, subjectId?: number) {
-    const section = await this.requireSection(instituteId, sectionId);
+  async sheet(actor: AttActor, sectionId: number, date: string, subjectId?: number) {
+    const instituteId = actor.institute_id;
+    const section = await this.requireSection(actor, sectionId);
     const subject = await this.requireSubject(instituteId, subjectId);
     const day = toDateOnly(date);
     const settings = await this.settings.get(instituteId);
@@ -207,11 +213,12 @@ export class StudentAttendanceService {
 
   // ── Manual marking ─────────────────────────────────────────────────────────
 
-  async mark(actor: AttendancePlatformUser, dto: MarkStudentAttendanceDto) {
+  async mark(actor: AttActor, dto: MarkStudentAttendanceDto) {
     const instituteId = actor.institute_id;
     const date = dto.date.slice(0, 10);
     await this.assertNotFuture(instituteId, date);
-    const section = await this.requireSection(instituteId, dto.section_id);
+    const section = await this.requireSection(actor, dto.section_id);
+    await this.scope.assertWritable(actor, section.class.branch_id);
     const subject = await this.requireSubject(instituteId, dto.subject_id);
     const day = toDateOnly(date);
     const subjectKey = subject?.subject_id ?? 0;
@@ -320,11 +327,14 @@ export class StudentAttendanceService {
 
   // ── Check-in / check-out (manual button) ───────────────────────────────────
 
-  async punch(actor: AttendancePlatformUser, dto: StudentPunchDto) {
+  async punch(actor: AttActor, dto: StudentPunchDto) {
+    const r = await this.scope.reachOf(actor);
     const student = await this.prisma.attendanceStudent.findFirst({
-      where: { student_id: dto.student_id, institute_id: actor.institute_id },
+      where: { AND: [{ student_id: dto.student_id, institute_id: actor.institute_id }, this.scope.student(r)] },
+      include: { section: { select: { class: { select: { branch_id: true } } } } },
     });
     if (!student) throw new NotFoundException(`Student #${dto.student_id} not found`);
+    await this.scope.assertWritable(actor, student.section.class.branch_id);
     if (student.status !== 'active') throw new BusinessException('STUDENT_INACTIVE', 'Student is inactive');
     const at = dto.at ? new Date(dto.at) : new Date();
     if (at.getTime() > Date.now() + 5 * 60000) throw new BusinessException('FUTURE_TIME', 'Cannot record a time in the future');
@@ -339,10 +349,12 @@ export class StudentAttendanceService {
 
   // ── Approval workflow ──────────────────────────────────────────────────────
 
-  async pending(instituteId: string, q: QueryPendingDto) {
+  async pending(actor: AttActor, q: QueryPendingDto) {
     const { skip, take, page, limit } = parsePagination(q);
+    const r = await this.scope.reachOf(actor);
     const where: Prisma.AttendanceStudentRecordWhereInput = {
-      institute_id: instituteId,
+      institute_id: actor.institute_id,
+      section: this.scope.section(r),
       approval_status: 'pending',
       ...(q.section_id ? { section_id: q.section_id } : {}),
       ...(q.date ? { attendance_date: toDateOnly(q.date) } : {}),
@@ -364,12 +376,14 @@ export class StudentAttendanceService {
     return { data: rows, pagination: buildMeta(total, page, limit) };
   }
 
-  async decide(actor: AttendancePlatformUser, dto: DecideRecordsDto) {
+  async decide(actor: AttActor, dto: DecideRecordsDto) {
+    const r = await this.scope.reachOf(actor);
     const rows = await this.prisma.attendanceStudentRecord.findMany({
-      where: { institute_id: actor.institute_id, record_id: { in: dto.record_ids }, approval_status: 'pending' },
-      select: { record_id: true },
+      where: { institute_id: actor.institute_id, section: this.scope.section(r), record_id: { in: dto.record_ids }, approval_status: 'pending' },
+      select: { record_id: true, section: { select: { class: { select: { branch_id: true } } } } },
     });
     if (rows.length === 0) throw new BusinessException('NOTHING_TO_DECIDE', 'None of those records are pending');
+    for (const branchId of new Set(rows.map((x) => x.section.class.branch_id))) await this.scope.assertWritable(actor, branchId);
     const approve = dto.action === 'approve';
     const result = await this.prisma.attendanceStudentRecord.updateMany({
       where: { institute_id: actor.institute_id, record_id: { in: rows.map((r) => r.record_id) }, approval_status: 'pending' },
@@ -455,9 +469,11 @@ export class StudentAttendanceService {
     return result;
   }
 
-  async history(instituteId: string, studentId: number, from: string, to: string) {
+  async history(actor: AttActor, studentId: number, from: string, to: string) {
+    const instituteId = actor.institute_id;
+    const r = await this.scope.reachOf(actor);
     const student = await this.prisma.attendanceStudent.findFirst({
-      where: { student_id: studentId, institute_id: instituteId },
+      where: { AND: [{ student_id: studentId, institute_id: instituteId }, this.scope.student(r)] },
       include: {
         section: { select: { section_id: true, name: true, class: { select: { name: true, academic_year: true } } } },
       },
@@ -488,10 +504,13 @@ export class StudentAttendanceService {
   }
 
   /** Section-wise counts for one date. */
-  async daily(instituteId: string, date: string, q: { branch_id?: number; class_id?: number; section_id?: number }) {
+  async daily(actor: AttActor, date: string, q: { branch_id?: number; class_id?: number; section_id?: number }) {
+    const instituteId = actor.institute_id;
+    const r = await this.scope.reachOf(actor);
     const day = toDateOnly(date);
     const sections = await this.prisma.attendanceSection.findMany({
       where: {
+        AND: [this.scope.section(r)],
         institute_id: instituteId,
         ...(q.section_id ? { section_id: q.section_id } : {}),
         class: { ...(q.class_id ? { class_id: q.class_id } : {}), ...(q.branch_id ? { branch_id: q.branch_id } : {}) },
@@ -552,14 +571,17 @@ export class StudentAttendanceService {
 
   /** Monthly attendance percentage for every student in a section / class / branch. */
   async monthly(
-    instituteId: string,
+    actor: AttActor,
     year: number,
     month: number,
     q: { branch_id?: number; class_id?: number; section_id?: number; subject_id?: number },
   ) {
+    const instituteId = actor.institute_id;
+    const r = await this.scope.reachOf(actor);
     const { from, to } = monthRange(year, month);
     const students = await this.prisma.attendanceStudent.findMany({
       where: {
+        AND: [this.scope.student(r)],
         institute_id: instituteId,
         status: 'active',
         ...(q.section_id ? { section_id: q.section_id } : {}),

@@ -49,7 +49,7 @@ describe('decideLicence: old-style logins (the LMS list)', () => {
     await expect(run({ lms: new TypeError('a bug') }).promise).rejects.toThrow('a bug');
   });
 
-  it.each(PREFIX_RULES.filter((r) => r.modules[0] !== 'erp.hr' && r.modules[0] !== 'erp.fees').map((r) => [r.prefix, r.modules[0]] as const))(
+  it.each(PREFIX_RULES.filter((r) => r.modules[0] !== 'erp.hr' && r.modules[0] !== 'erp.fees' && r.modules[0] !== 'erp.attendance').map((r) => [r.prefix, r.modules[0]] as const))(
     '%s is checked against the path the LMS stores for %s, and no other',
     async (prefix, module) => {
       const path = `/${prefix.replace(/^api\//, '')}`;
@@ -64,10 +64,11 @@ describe('decideLicence: old-style logins (the LMS list)', () => {
   });
 });
 
-describe('decideLicence: erp.hr and erp.fees (not in the LMS catalogue)', () => {
+describe('decideLicence: erp.hr, erp.fees and erp.attendance (not in the LMS catalogue)', () => {
   it.each([
     ['/api/staff/members', 'erp.hr'],
     ['/api/student-fees/payments', 'erp.fees'],
+    ['/api/attendance/students', 'erp.attendance'],
   ])('an old-style login on %s is NOT gated, and the LMS is not even asked', async (path, module) => {
     const { promise, asked } = run({ path, lms: list([]) });
     expect(await promise).toEqual({ allow: true, via: 'legacy-unlisted', module });

@@ -5,6 +5,7 @@ import { AttendanceRolesPermissionsModule } from './roles-permissions/attendance
 import { AttendanceAuditService } from './common/attendance-audit.service';
 import { AttendanceNotificationService } from './common/attendance-notification.service';
 import { AttendanceEngineService } from './common/attendance-engine.service';
+import { AttendanceScopeService } from './common/attendance-scope.service';
 
 import { AttendanceSettingsService } from './setup/settings.service';
 import { AttendanceCalendarService } from './setup/calendar.service';
@@ -77,6 +78,7 @@ import { AttendanceScheduler } from './scheduler/attendance.scheduler';
     AttendanceAuditService,
     AttendanceNotificationService,
     AttendanceEngineService,
+    AttendanceScopeService,
     AttendanceSettingsService,
     AttendanceCalendarService,
     AttendanceStructureService,

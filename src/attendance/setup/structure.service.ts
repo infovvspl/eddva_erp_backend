@@ -1,4 +1,4 @@
-import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { ConflictException, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { IsBoolean, IsInt, IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional, PartialType } from '@nestjs/swagger';
@@ -7,6 +7,8 @@ import { AttendanceAuditService } from '../common/attendance-audit.service';
 import { ATTENDANCE_ENTITY } from '../common/attendance-entities';
 import { BusinessException } from '../common/business-exception';
 import { AttendancePlatformUser } from '../auth/attendance-auth.service';
+import type { AttActor } from '../common/att-actor';
+import { AttendanceScopeService } from '../common/attendance-scope.service';
 
 // ─── DTOs ───────────────────────────────────────────────────────────────────
 
@@ -109,12 +111,26 @@ export class AttendanceStructureService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AttendanceAuditService,
+    private readonly scope: AttendanceScopeService,
   ) {}
 
   // ── Branches ──
 
-  /** Lists branches; an institute with none gets a default "Main Campus" so every screen has a branch to work with. */
-  async listBranches(instituteId: string) {
+  /**
+   * Lists branches; an institute with none gets a default "Main Campus" so every screen has a branch to work with.
+   * On a platform sign-in the branches are the ERP branches the person reaches (each is mirrored here on first use) and no "Main
+   * Campus" is made: branches are managed on the platform, not here.
+   */
+  async listBranches(who: AttActor | string) {
+    const instituteId = typeof who === 'string' ? who : who.institute_id;
+    if (typeof who !== 'string' && who.platform) {
+      const r = await this.scope.reachOf(who);
+      if (r.unrestricted) await this.scope.ensureMirrors(who);
+      return this.prisma.attendanceBranch.findMany({
+        where: { institute_id: instituteId, ...(r.unrestricted ? {} : { branch_id: { in: r.ids } }) },
+        orderBy: { name: 'asc' },
+      });
+    }
     let rows = await this.prisma.attendanceBranch.findMany({
       where: { institute_id: instituteId },
       orderBy: { name: 'asc' },
@@ -188,12 +204,18 @@ export class AttendanceStructureService {
 
   // ── Classes ──
 
-  listClasses(instituteId: string, q: { branch_id?: number; academic_year?: string }) {
+  async listClasses(actor: AttActor, q: { branch_id?: number; academic_year?: string }) {
+    const r = await this.scope.reachOf(actor);
     return this.prisma.attendanceClass.findMany({
       where: {
-        institute_id: instituteId,
-        ...(q.branch_id ? { branch_id: q.branch_id } : {}),
-        ...(q.academic_year ? { academic_year: q.academic_year } : {}),
+        AND: [
+          {
+            institute_id: actor.institute_id,
+            ...(q.branch_id ? { branch_id: q.branch_id } : {}),
+            ...(q.academic_year ? { academic_year: q.academic_year } : {}),
+          },
+          this.scope.branch(r),
+        ],
       },
       include: {
         branch: { select: { branch_id: true, name: true, code: true } },
@@ -203,8 +225,9 @@ export class AttendanceStructureService {
     });
   }
 
-  async createClass(actor: AttendancePlatformUser, dto: CreateClassDto) {
+  async createClass(actor: AttActor, dto: CreateClassDto) {
     await this.getBranch(actor.institute_id, dto.branch_id);
+    await this.scope.branchForCreate(actor, dto.branch_id);
     try {
       const row = await this.prisma.attendanceClass.create({ data: { institute_id: actor.institute_id, ...dto } });
       await this.audit.log(actor, { entityType: ATTENDANCE_ENTITY.CLASS, entityId: String(row.class_id), action: 'create' });
@@ -217,8 +240,13 @@ export class AttendanceStructureService {
     }
   }
 
-  async updateClass(actor: AttendancePlatformUser, id: number, dto: UpdateClassDto) {
-    await this.getClass(actor.institute_id, id);
+  async updateClass(actor: AttActor, id: number, dto: UpdateClassDto) {
+    const existing = await this.getClass(actor, id);
+    await this.scope.assertWritable(actor, existing.branch_id);
+    if (actor.platform && dto.branch_id !== undefined && dto.branch_id !== existing.branch_id) {
+      // an edit never moves a record to another branch on a platform sign-in
+      throw new UnprocessableEntityException({ message: 'A class cannot be moved to another branch.', error: 'BRANCH_CHANGE_NOT_ALLOWED' });
+    }
     if (dto.branch_id) await this.getBranch(actor.institute_id, dto.branch_id);
     try {
       const row = await this.prisma.attendanceClass.update({ where: { class_id: id }, data: dto });
@@ -230,8 +258,9 @@ export class AttendanceStructureService {
     }
   }
 
-  async deleteClass(actor: AttendancePlatformUser, id: number) {
-    await this.getClass(actor.institute_id, id);
+  async deleteClass(actor: AttActor, id: number) {
+    const existing = await this.getClass(actor, id);
+    await this.scope.assertWritable(actor, existing.branch_id);
     const sections = await this.prisma.attendanceSection.count({ where: { class_id: id } });
     if (sections > 0) {
       throw new BusinessException('CLASS_IN_USE', 'Delete or move this class\'s sections first', { sections }, 409);
@@ -241,17 +270,23 @@ export class AttendanceStructureService {
     return { deleted: true };
   }
 
-  async getClass(instituteId: string, id: number) {
-    const row = await this.prisma.attendanceClass.findFirst({ where: { class_id: id, institute_id: instituteId } });
+  /** A class by id. Given an actor, a class in a branch the person does not reach is not found. */
+  async getClass(who: AttActor | string, id: number) {
+    const instituteId = typeof who === 'string' ? who : who.institute_id;
+    const r = typeof who === 'string' ? undefined : await this.scope.reachOf(who);
+    const row = await this.prisma.attendanceClass.findFirst({
+      where: { AND: [{ class_id: id, institute_id: instituteId }, r ? this.scope.branch(r) : {}] },
+    });
     if (!row) throw new NotFoundException(`Class #${id} not found`);
     return row;
   }
 
   // ── Sections ──
 
-  listSections(instituteId: string, classId?: number) {
+  async listSections(actor: AttActor, classId?: number) {
+    const r = await this.scope.reachOf(actor);
     return this.prisma.attendanceSection.findMany({
-      where: { institute_id: instituteId, ...(classId ? { class_id: classId } : {}) },
+      where: { AND: [{ institute_id: actor.institute_id, ...(classId ? { class_id: classId } : {}) }, this.scope.section(r)] },
       include: {
         class: { select: { class_id: true, name: true, academic_year: true, branch_id: true } },
         _count: { select: { students: true } },
@@ -260,8 +295,9 @@ export class AttendanceStructureService {
     });
   }
 
-  async createSection(actor: AttendancePlatformUser, dto: CreateSectionDto) {
-    await this.getClass(actor.institute_id, dto.class_id);
+  async createSection(actor: AttActor, dto: CreateSectionDto) {
+    const cls = await this.getClass(actor, dto.class_id);
+    await this.scope.assertWritable(actor, cls.branch_id);
     try {
       const row = await this.prisma.attendanceSection.create({ data: { institute_id: actor.institute_id, ...dto } });
       await this.audit.log(actor, { entityType: ATTENDANCE_ENTITY.SECTION, entityId: String(row.section_id), action: 'create' });
@@ -272,8 +308,9 @@ export class AttendanceStructureService {
     }
   }
 
-  async updateSection(actor: AttendancePlatformUser, id: number, dto: UpdateSectionDto) {
-    await this.getSection(actor.institute_id, id);
+  async updateSection(actor: AttActor, id: number, dto: UpdateSectionDto) {
+    const existing = await this.getSection(actor, id);
+    await this.scope.assertWritable(actor, existing.class.branch_id);
     try {
       const row = await this.prisma.attendanceSection.update({ where: { section_id: id }, data: dto });
       await this.audit.log(actor, { entityType: ATTENDANCE_ENTITY.SECTION, entityId: String(id), action: 'update' });
@@ -284,8 +321,9 @@ export class AttendanceStructureService {
     }
   }
 
-  async deleteSection(actor: AttendancePlatformUser, id: number) {
-    await this.getSection(actor.institute_id, id);
+  async deleteSection(actor: AttActor, id: number) {
+    const existing = await this.getSection(actor, id);
+    await this.scope.assertWritable(actor, existing.class.branch_id);
     const [students, records] = await Promise.all([
       this.prisma.attendanceStudent.count({ where: { section_id: id } }),
       this.prisma.attendanceStudentRecord.count({ where: { section_id: id } }),
@@ -303,9 +341,12 @@ export class AttendanceStructureService {
     return { deleted: true };
   }
 
-  async getSection(instituteId: string, id: number) {
+  /** A section by id. Given an actor, a section of a class in a branch the person does not reach is not found. */
+  async getSection(who: AttActor | string, id: number) {
+    const instituteId = typeof who === 'string' ? who : who.institute_id;
+    const r = typeof who === 'string' ? undefined : await this.scope.reachOf(who);
     const row = await this.prisma.attendanceSection.findFirst({
-      where: { section_id: id, institute_id: instituteId },
+      where: { AND: [{ section_id: id, institute_id: instituteId }, r ? this.scope.section(r) : {}] },
       include: { class: true },
     });
     if (!row) throw new NotFoundException(`Section #${id} not found`);

@@ -9,13 +9,15 @@ import type { AttendancePlatformUser } from '../auth/attendance-auth.service';
 import { AttendanceAccessService } from '../common/attendance-access.service';
 import { StaffScopeQueryDto } from '../common/scope.dto';
 import { AttendanceReportsService, REPORT_KEYS } from './reports.service';
+import { PlatformOrLegacyGuard } from '../../platform-auth/platform-or-legacy.guard';
+import { RequirePlatformPermission } from '../../platform-auth/require-platform-permission';
 
 const FORMATS = ['json', 'xlsx', 'pdf', 'csv'] as const;
 type Format = (typeof FORMATS)[number];
 
 @ApiTags('Attendance / Reports')
 @ApiBearerAuth()
-@UseGuards(AttendanceJwtGuard, AttendancePermissionsGuard)
+@UseGuards(PlatformOrLegacyGuard(AttendanceJwtGuard, AttendancePermissionsGuard))
 @Controller('api/attendance/reports')
 export class AttendanceReportsController {
   constructor(
@@ -25,6 +27,7 @@ export class AttendanceReportsController {
 
   @Get()
   @RequirePermission({ resource: 'reports', action: 'read' })
+  @RequirePlatformPermission('erp.attendance.report.view', { scope: 'branch', anyBranch: true })
   @ApiOperation({ summary: 'List the available reports' })
   list() {
     return { reports: REPORT_KEYS, formats: FORMATS };
@@ -32,6 +35,7 @@ export class AttendanceReportsController {
 
   @Get(':report')
   @RequirePermission({ resource: 'reports', action: 'read' })
+  @RequirePlatformPermission('erp.attendance.report.view', { scope: 'branch', anyBranch: true })
   @ApiOperation({
     summary: 'Run a report as JSON, or export it as Excel (xlsx), PDF or CSV (the latter need reports:export)',
   })
@@ -50,7 +54,7 @@ export class AttendanceReportsController {
       await this.access.assertPermission(actor, 'reports', 'export', "Forbidden: exporting requires the 'export' permission on 'reports'");
     }
 
-    const table = await this.svc.build(actor.institute_id, report, q);
+    const table = await this.svc.build(actor, report, q);
     if (format === 'json') {
       res.json({ success: true, data: table });
       return;

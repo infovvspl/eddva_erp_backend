@@ -1,6 +1,16 @@
 import { ForbiddenException, Injectable } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AttendancePlatformUser } from '../auth/attendance-auth.service';
+import type { AttActor } from './att-actor';
+
+/** The approval decisions the engine asks about, and the contract key that answers them on a platform sign-in. */
+const PLATFORM_KEY: Record<string, string> = {
+  'student_attendance:approve': 'erp.attendance.student_attendance.approve',
+  'staff_attendance:approve': 'erp.attendance.staff_attendance.approve',
+  'leaves:approve': 'erp.attendance.leave.approve',
+  'corrections:approve': 'erp.attendance.correction.approve',
+  'reports:export': 'erp.attendance.report.view',
+};
 import { INSTITUTE_ADMIN_ROLE_NAMES } from '../../common/auth/institute-admin-role-names';
 
 interface PermissionRule {
@@ -57,6 +67,11 @@ export class AttendanceAccessService {
     resource: string,
     action: string,
   ): Promise<boolean> {
+    const platform = actor as AttActor;
+    if (platform.platform) {
+      const key = PLATFORM_KEY[`${resource}:${action}`];
+      return key !== undefined && platform.can?.(key) === true;
+    }
     if (isAttendanceAdmin(actor)) return true;
     const { rules } = await this.getPermissionRules(actor);
     return rules.some(

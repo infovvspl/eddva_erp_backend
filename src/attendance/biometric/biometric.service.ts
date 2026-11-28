@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import { AttendancePersonType, AttendancePunchDirection, AttendanceSyncLog, AttendanceSyncStatus, Prisma } from '@prisma/client';
 import { createHash, randomBytes } from 'crypto';
 import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsDateString, IsEnum, IsIn, IsInt, IsOptional, IsString, MaxLength, MinLength, ValidateNested } from 'class-validator';
@@ -10,6 +10,8 @@ import { AttendanceEngineService } from '../common/attendance-engine.service';
 import { ATTENDANCE_ENTITY } from '../common/attendance-entities';
 import { buildMeta, parsePagination } from '../common/pagination.util';
 import { AttendancePlatformUser } from '../auth/attendance-auth.service';
+import type { AttActor } from '../common/att-actor';
+import { AttendanceScopeService } from '../common/attendance-scope.service';
 import { AttendanceSettingsService } from '../setup/settings.service';
 
 export const hashDeviceKey = (key: string) => createHash('sha256').update(key).digest('hex');
@@ -157,16 +159,19 @@ export class BiometricService {
     private readonly engine: AttendanceEngineService,
     private readonly audit: AttendanceAuditService,
     private readonly settings: AttendanceSettingsService,
+    private readonly scope: AttendanceScopeService,
   ) {}
 
   // ── Device admin ───────────────────────────────────────────────────────────
 
   /** Devices with live connectivity, backlog and last-sync information. */
-  async listDevices(instituteId: string) {
+  async listDevices(who: AttActor | string) {
+    const instituteId = typeof who === 'string' ? who : who.institute_id;
+    const r = typeof who === 'string' ? undefined : await this.scope.reachOf(who);
     const [settings, devices] = await Promise.all([
       this.settings.get(instituteId),
       this.prisma.attendanceBiometricDevice.findMany({
-        where: { institute_id: instituteId },
+        where: { AND: [{ institute_id: instituteId }, r ? this.scope.device(r) : {}] },
         select: {
           device_id: true, institute_id: true, branch_id: true, name: true, serial_number: true, location: true,
           is_active: true, last_seen_at: true, created_at: true,
@@ -213,8 +218,8 @@ export class BiometricService {
   }
 
   /** Administrator's overview: totals across devices plus the per-device rows. */
-  async syncStatus(instituteId: string) {
-    const [settings, devices] = await Promise.all([this.settings.get(instituteId), this.listDevices(instituteId)]);
+  async syncStatus(actor: AttActor) {
+    const [settings, devices] = await Promise.all([this.settings.get(actor.institute_id), this.listDevices(actor)]);
     const totals = {
       devices: devices.length,
       online: devices.filter((d) => d.connectivity === 'online').length,
@@ -234,8 +239,9 @@ export class BiometricService {
   }
 
   /** Creates a device and returns its API key — the only time the raw key is ever shown. */
-  async createDevice(actor: AttendancePlatformUser, dto: CreateDeviceDto) {
+  async createDevice(actor: AttActor, dto: CreateDeviceDto) {
     await this.assertBranch(actor.institute_id, dto.branch_id);
+    await this.assertDeviceBranchForCreate(actor, dto.branch_id);
     const key = newDeviceKey();
     try {
       const d = await this.prisma.attendanceBiometricDevice.create({
@@ -251,14 +257,35 @@ export class BiometricService {
     }
   }
 
-  private async getDevice(instituteId: string, id: number) {
-    const d = await this.prisma.attendanceBiometricDevice.findFirst({ where: { device_id: id, institute_id: instituteId } });
+  /**
+   * On a platform sign-in a device belongs to a branch the person reaches. A device with no branch is the whole institute's, so
+   * only a whole-institute grant may make one.
+   */
+  private async assertDeviceBranchForCreate(actor: AttActor, branchId?: number): Promise<void> {
+    const r = await this.scope.reachOf(actor);
+    if (r.unrestricted && branchId == null) return;
+    if (branchId == null) {
+      throw new UnprocessableEntityException({ message: 'Say which branch this device is for (branch_id).', error: 'BRANCH_REQUIRED' });
+    }
+    await this.scope.branchForCreate(actor, branchId);
+  }
+
+  /** A device by id. On a platform sign-in a device of a branch the person does not reach is not found. */
+  private async getDevice(actor: AttActor, id: number) {
+    const r = await this.scope.reachOf(actor);
+    const d = await this.prisma.attendanceBiometricDevice.findFirst({
+      where: { AND: [{ device_id: id, institute_id: actor.institute_id }, this.scope.device(r)] },
+    });
     if (!d) throw new NotFoundException(`Device #${id} not found`);
     return d;
   }
 
-  async updateDevice(actor: AttendancePlatformUser, id: number, dto: UpdateDeviceDto) {
-    await this.getDevice(actor.institute_id, id);
+  async updateDevice(actor: AttActor, id: number, dto: UpdateDeviceDto) {
+    const existing = await this.getDevice(actor, id);
+    await this.scope.assertWritable(actor, existing.branch_id);
+    if (actor.platform && dto.branch_id !== undefined && dto.branch_id !== existing.branch_id) {
+      throw new UnprocessableEntityException({ message: 'A device cannot be moved to another branch.', error: 'BRANCH_CHANGE_NOT_ALLOWED' });
+    }
     await this.assertBranch(actor.institute_id, dto.branch_id);
     try {
       const d = await this.prisma.attendanceBiometricDevice.update({
@@ -276,8 +303,9 @@ export class BiometricService {
     }
   }
 
-  async rotateKey(actor: AttendancePlatformUser, id: number) {
-    await this.getDevice(actor.institute_id, id);
+  async rotateKey(actor: AttActor, id: number) {
+    const existing = await this.getDevice(actor, id);
+    await this.scope.assertWritable(actor, existing.branch_id);
     const key = newDeviceKey();
     await this.prisma.attendanceBiometricDevice.update({ where: { device_id: id }, data: { key_hash: hashDeviceKey(key) } });
     await this.audit.log(actor, { entityType: ATTENDANCE_ENTITY.DEVICE, entityId: String(id), action: 'rotate_key' });
@@ -285,8 +313,9 @@ export class BiometricService {
   }
 
   /** A device that has logged punches is deactivated instead of deleted, to keep the punch log intact. */
-  async removeDevice(actor: AttendancePlatformUser, id: number) {
-    await this.getDevice(actor.institute_id, id);
+  async removeDevice(actor: AttActor, id: number) {
+    const existing = await this.getDevice(actor, id);
+    await this.scope.assertWritable(actor, existing.branch_id);
     const [punches, syncs] = await Promise.all([
       this.prisma.attendanceBiometricPunch.count({ where: { device_id: id } }),
       this.prisma.attendanceSyncLog.count({ where: { device_id: id } }),
@@ -301,10 +330,12 @@ export class BiometricService {
     return { deleted: true };
   }
 
-  async listPunches(instituteId: string, q: QueryPunchesDto) {
+  async listPunches(actor: AttActor, q: QueryPunchesDto) {
     const { skip, take, page, limit } = parsePagination(q);
+    const r = await this.scope.reachOf(actor);
     const where: Prisma.AttendanceBiometricPunchWhereInput = {
-      institute_id: instituteId,
+      institute_id: actor.institute_id,
+      device: this.scope.device(r),
       ...(q.processed === 'true' ? { processed: true } : q.processed === 'false' ? { processed: false } : {}),
       ...(q.delayed === 'true' ? { is_delayed: true } : {}),
       ...(q.device_id ? { device_id: q.device_id } : {}),
@@ -329,10 +360,12 @@ export class BiometricService {
     return { data: rows, pagination: buildMeta(total, page, limit) };
   }
 
-  async listSyncLogs(instituteId: string, q: QuerySyncLogsDto) {
+  async listSyncLogs(actor: AttActor, q: QuerySyncLogsDto) {
     const { skip, take, page, limit } = parsePagination(q);
+    const r = await this.scope.reachOf(actor);
     const where: Prisma.AttendanceSyncLogWhereInput = {
-      institute_id: instituteId,
+      institute_id: actor.institute_id,
+      device: this.scope.device(r),
       ...(q.device_id ? { device_id: q.device_id } : {}),
       ...(q.status ? { status: q.status } : {}),
       ...(q.from || q.to
@@ -587,9 +620,10 @@ export class BiometricService {
   }
 
   /** Retries unprocessed punches (e.g. after a roster fix). Scoped to one institute, or all when omitted (scheduler). */
-  async reprocess(instituteId?: string, limit = 1000) {
+  async reprocess(instituteId?: string, limit = 1000, actor?: AttActor) {
+    const r = actor ? await this.scope.reachOf(actor) : undefined;
     const rows = await this.prisma.attendanceBiometricPunch.findMany({
-      where: { processed: false, ...(instituteId ? { institute_id: instituteId } : {}) },
+      where: { processed: false, ...(instituteId ? { institute_id: instituteId } : {}), ...(r ? { device: this.scope.device(r) } : {}) },
       orderBy: { punched_at: 'asc' },
       take: limit,
     });
@@ -602,8 +636,9 @@ export class BiometricService {
    * Maps many people to their device enrollment ids at once (by admission number /
    * employee code), then retries any punches that were waiting for those ids.
    */
-  async bulkMap(actor: AttendancePlatformUser, dto: BulkMappingDto) {
+  async bulkMap(actor: AttActor, dto: BulkMappingDto) {
     const isStudent = dto.person_type === 'student';
+    const reach = await this.scope.reachOf(actor);
     const mapped: number[] = [];
     const skipped: Array<{ key: string; reason: string }> = [];
     const seenIds = new Set<string>();
@@ -617,13 +652,21 @@ export class BiometricService {
       seenIds.add(id);
       try {
         if (isStudent) {
-          const s = await this.prisma.attendanceStudent.findFirst({ where: { institute_id: actor.institute_id, admission_no: m.key.trim() }, select: { student_id: true } });
+          const s = await this.prisma.attendanceStudent.findFirst({
+            where: { AND: [{ institute_id: actor.institute_id, admission_no: m.key.trim() }, this.scope.student(reach)] },
+            select: { student_id: true, section: { select: { class: { select: { branch_id: true } } } } },
+          });
           if (!s) { skipped.push({ key: m.key, reason: 'No student with this admission number' }); continue; }
+          await this.scope.assertWritable(actor, s.section.class.branch_id);
           await this.prisma.attendanceStudent.update({ where: { student_id: s.student_id }, data: { biometric_id: id } });
           mapped.push(s.student_id);
         } else {
-          const e = await this.prisma.attendanceEmployee.findFirst({ where: { institute_id: actor.institute_id, employee_code: m.key.trim() }, select: { employee_id: true } });
+          const e = await this.prisma.attendanceEmployee.findFirst({
+            where: { AND: [{ institute_id: actor.institute_id, employee_code: m.key.trim() }, this.scope.employee(reach)] },
+            select: { employee_id: true, branch_id: true },
+          });
           if (!e) { skipped.push({ key: m.key, reason: 'No employee with this code' }); continue; }
+          await this.scope.assertWritable(actor, e.branch_id);
           await this.prisma.attendanceEmployee.update({ where: { employee_id: e.employee_id }, data: { biometric_id: id } });
           mapped.push(e.employee_id);
         }

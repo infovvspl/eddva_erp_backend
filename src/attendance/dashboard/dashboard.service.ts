@@ -4,6 +4,8 @@ import { AttendanceSettingsService } from '../setup/settings.service';
 import { StaffAttendanceService } from '../staff-attendance/staff-attendance.service';
 import { addDays, attendancePercentage, localParts, toDateOnly, ymd } from '../common/attendance-time.util';
 import { connectivityOf } from '../biometric/biometric.service';
+import type { AttActor } from '../common/att-actor';
+import { AttendanceScopeService } from '../common/attendance-scope.service';
 
 @Injectable()
 export class AttendanceDashboardService {
@@ -11,9 +13,14 @@ export class AttendanceDashboardService {
     private readonly prisma: PrismaService,
     private readonly settings: AttendanceSettingsService,
     private readonly staff: StaffAttendanceService,
+    private readonly scope: AttendanceScopeService,
   ) {}
 
-  async summary(instituteId: string) {
+  async summary(actor: AttActor) {
+    const instituteId = actor.institute_id;
+    const r = await this.scope.reachOf(actor);
+    const section = this.scope.section(r);
+    const person = this.scope.person(r);
     const s = await this.settings.get(instituteId);
     const today = localParts(new Date(), s.timezone).date;
     const day = toDateOnly(today);
@@ -32,30 +39,30 @@ export class AttendanceDashboardService {
       devices,
       unprocessed,
     ] = await Promise.all([
-      this.prisma.attendanceStudent.count({ where: { institute_id: instituteId, status: 'active' } }),
+      this.prisma.attendanceStudent.count({ where: { AND: [this.scope.student(r)], institute_id: instituteId, status: 'active' } }),
       this.prisma.attendanceStudentRecord.groupBy({
         by: ['status'],
-        where: { institute_id: instituteId, attendance_date: day, subject_key: 0, approval_status: 'approved' },
+        where: { institute_id: instituteId, section, attendance_date: day, subject_key: 0, approval_status: 'approved' },
         _count: { _all: true },
       }),
       this.prisma.attendanceStudentRecord.count({
-        where: { institute_id: instituteId, attendance_date: day, subject_key: 0, approval_status: 'approved', late_minutes: { gt: 0 } },
+        where: { institute_id: instituteId, section, attendance_date: day, subject_key: 0, approval_status: 'approved', late_minutes: { gt: 0 } },
       }),
       this.prisma.attendanceStudentRecord.groupBy({
         by: ['attendance_date', 'status'],
-        where: { institute_id: instituteId, attendance_date: { gte: trendFrom, lte: day }, subject_key: 0, approval_status: 'approved' },
+        where: { institute_id: instituteId, section, attendance_date: { gte: trendFrom, lte: day }, subject_key: 0, approval_status: 'approved' },
         _count: { _all: true },
       }),
-      this.staff.daily(instituteId, today, {}),
-      this.prisma.attendanceStudentRecord.count({ where: { institute_id: instituteId, approval_status: 'pending' } }),
-      this.prisma.attendanceStaffRecord.count({ where: { institute_id: instituteId, approval_status: 'pending' } }),
-      this.prisma.attendanceCorrection.count({ where: { institute_id: instituteId, status: 'pending' } }),
-      this.prisma.attendanceLeave.count({ where: { institute_id: instituteId, status: 'pending' } }),
+      this.staff.daily(actor, today, {}),
+      this.prisma.attendanceStudentRecord.count({ where: { institute_id: instituteId, section, approval_status: 'pending' } }),
+      this.prisma.attendanceStaffRecord.count({ where: { institute_id: instituteId, employee: this.scope.employee(r), approval_status: 'pending' } }),
+      this.prisma.attendanceCorrection.count({ where: { AND: [person], institute_id: instituteId, status: 'pending' } }),
+      this.prisma.attendanceLeave.count({ where: { AND: [person], institute_id: instituteId, status: 'pending' } }),
       this.prisma.attendanceBiometricDevice.findMany({
-        where: { institute_id: instituteId, is_active: true },
+        where: { AND: [this.scope.device(r)], institute_id: instituteId, is_active: true },
         select: { device_id: true, name: true, is_active: true, last_seen_at: true },
       }),
-      this.prisma.attendanceBiometricPunch.count({ where: { institute_id: instituteId, processed: false } }),
+      this.prisma.attendanceBiometricPunch.count({ where: { institute_id: instituteId, device: this.scope.device(r), processed: false } }),
     ]);
 
     const counts = { present: 0, absent: 0, half_day: 0, leave: 0 };

@@ -12,6 +12,8 @@ import { ATTENDANCE_ENTITY } from '../common/attendance-entities';
 import { BusinessException } from '../common/business-exception';
 import { buildMeta, parsePagination } from '../common/pagination.util';
 import { AttendancePlatformUser } from '../auth/attendance-auth.service';
+import type { AttActor } from '../common/att-actor';
+import { AttendanceScopeService } from '../common/attendance-scope.service';
 import { AttendanceSettingsService } from '../setup/settings.service';
 import { HHMM_PATTERN, localParts, localToInstant, toDateOnly } from '../common/attendance-time.util';
 
@@ -89,9 +91,10 @@ export class CorrectionsService {
     private readonly notifications: AttendanceNotificationService,
     private readonly engine: AttendanceEngineService,
     private readonly settings: AttendanceSettingsService,
+    private readonly scope: AttendanceScopeService,
   ) {}
 
-  async create(actor: AttendancePlatformUser, dto: CreateCorrectionDto) {
+  async create(actor: AttActor, dto: CreateCorrectionDto) {
     const isStudent = dto.person_type === 'student';
     if (isStudent && (!dto.student_id || dto.employee_id)) throw new BadRequestException('A student correction needs student_id (and no employee_id)');
     if (!isStudent && (!dto.employee_id || dto.student_id)) throw new BadRequestException('An employee correction needs employee_id (and no student_id)');
@@ -104,17 +107,25 @@ export class CorrectionsService {
     }
 
     let name: string;
+    const r = await this.scope.reachOf(actor);
     if (isStudent) {
-      const st = await this.prisma.attendanceStudent.findFirst({ where: { student_id: dto.student_id, institute_id: actor.institute_id } });
+      const st = await this.prisma.attendanceStudent.findFirst({
+        where: { AND: [{ student_id: dto.student_id, institute_id: actor.institute_id }, this.scope.student(r)] },
+        include: { section: { select: { class: { select: { branch_id: true } } } } },
+      });
       if (!st) throw new NotFoundException(`Student #${dto.student_id} not found`);
+      await this.scope.assertWritable(actor, st.section.class.branch_id);
       name = st.name;
       if (dto.subject_id) {
         const sub = await this.prisma.attendanceSubject.findFirst({ where: { subject_id: dto.subject_id, institute_id: actor.institute_id } });
         if (!sub) throw new NotFoundException(`Subject #${dto.subject_id} not found`);
       }
     } else {
-      const em = await this.prisma.attendanceEmployee.findFirst({ where: { employee_id: dto.employee_id, institute_id: actor.institute_id } });
+      const em = await this.prisma.attendanceEmployee.findFirst({
+        where: { AND: [{ employee_id: dto.employee_id, institute_id: actor.institute_id }, this.scope.employee(r)] },
+      });
       if (!em) throw new NotFoundException(`Employee #${dto.employee_id} not found`);
+      await this.scope.assertWritable(actor, em.branch_id);
       name = em.name;
     }
 
@@ -158,10 +169,12 @@ export class CorrectionsService {
     return row;
   }
 
-  async list(instituteId: string, q: QueryCorrectionsDto) {
+  async list(actor: AttActor, q: QueryCorrectionsDto) {
     const { skip, take, page, limit } = parsePagination(q);
+    const r = await this.scope.reachOf(actor);
     const where: Prisma.AttendanceCorrectionWhereInput = {
-      institute_id: instituteId,
+      AND: [this.scope.person(r)],
+      institute_id: actor.institute_id,
       ...(q.person_type ? { person_type: q.person_type } : {}),
       ...(q.status ? { status: q.status } : {}),
       ...(q.student_id ? { student_id: q.student_id } : {}),
@@ -179,9 +192,17 @@ export class CorrectionsService {
    * if the day was never marked). Maker-checker: unless they are an institute
    * admin, a user cannot approve a correction they requested themselves.
    */
-  async decide(actor: AttendancePlatformUser, id: number, dto: DecideCorrectionDto) {
-    const c = await this.prisma.attendanceCorrection.findFirst({ where: { correction_id: id, institute_id: actor.institute_id } });
+  async decide(actor: AttActor, id: number, dto: DecideCorrectionDto) {
+    const r = await this.scope.reachOf(actor);
+    const c = await this.prisma.attendanceCorrection.findFirst({
+      where: { AND: [{ correction_id: id, institute_id: actor.institute_id }, this.scope.person(r)] },
+      include: {
+        student: { select: { section: { select: { class: { select: { branch_id: true } } } } } },
+        employee: { select: { branch_id: true } },
+      },
+    });
     if (!c) throw new NotFoundException(`Correction #${id} not found`);
+    await this.scope.assertWritable(actor, c.student?.section.class.branch_id ?? c.employee?.branch_id ?? null);
     if (c.status !== 'pending') {
       throw new BusinessException('CORRECTION_NOT_PENDING', `Correction #${id} is already ${c.status}`, undefined, 409);
     }

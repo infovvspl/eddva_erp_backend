@@ -58,7 +58,7 @@ institute is told so first.
 | `/erp-modules/enabled` | the navigation list itself |
 | `/internal/platform/tenants` | service-key endpoint, no end user |
 | `/` | health greeting |
-| `/api/attendance/*`, `/api/sales-crm/*` | Attendance and Sales CRM are not in the contract (modules.yaml) yet, so the platform cannot license them: each is reachable only through its own module login. Exempt as whole prefixes; move to the prefix rules when the contract lists them |
+| `/api/sales-crm/*` | Sales CRM is not licensed on the platform yet (its permission keys are not in the contract): it is reachable only through its own module login. Exempt as a whole prefix; move to the prefix rules when the contract keys exist |
 
 A test compares this list with the real route table, so a new exempt route needs a decision:
 

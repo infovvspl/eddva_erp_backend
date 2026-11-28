@@ -7,6 +7,8 @@ import { AttendanceAuditService } from '../common/attendance-audit.service';
 import { ATTENDANCE_ENTITY } from '../common/attendance-entities';
 import { BusinessException } from '../common/business-exception';
 import { AttendancePlatformUser } from '../auth/attendance-auth.service';
+import type { AttActor } from '../common/att-actor';
+import { AttendanceScopeService } from '../common/attendance-scope.service';
 import { HHMM_PATTERN, addDays, toDateOnly } from '../common/attendance-time.util';
 
 export class CreateShiftDto {
@@ -60,6 +62,7 @@ export class ShiftsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AttendanceAuditService,
+    private readonly scope: AttendanceScopeService,
   ) {}
 
   list(instituteId: string) {
@@ -131,9 +134,10 @@ export class ShiftsService {
     return { deleted: true };
   }
 
-  listAssignments(instituteId: string, employeeId?: number) {
+  async listAssignments(actor: AttActor, employeeId?: number) {
+    const r = await this.scope.reachOf(actor);
     return this.prisma.attendanceShiftAssignment.findMany({
-      where: { institute_id: instituteId, ...(employeeId ? { employee_id: employeeId } : {}) },
+      where: { AND: [{ institute_id: actor.institute_id, ...(employeeId ? { employee_id: employeeId } : {}) }, { employee: this.scope.employee(r) }] },
       include: {
         shift: { select: { shift_id: true, name: true, start_time: true, end_time: true } },
         employee: { select: { employee_id: true, name: true, employee_code: true } },
@@ -147,7 +151,7 @@ export class ShiftsService {
    * ended the day before; one that would start on/after it is superseded and removed,
    * so an employee never has two shifts on the same day.
    */
-  async assign(actor: AttendancePlatformUser, dto: AssignShiftDto) {
+  async assign(actor: AttActor, dto: AssignShiftDto) {
     const shift = await this.get(actor.institute_id, dto.shift_id);
     if (!shift.is_active) throw new BusinessException('SHIFT_INACTIVE', `Shift "${shift.name}" is inactive`);
     const from = toDateOnly(dto.effective_from);
@@ -155,10 +159,12 @@ export class ShiftsService {
     if (to && to < from) throw new BadRequestException('effective_to cannot be before effective_from');
 
     const ids = [...new Set(dto.employee_ids)];
+    const r = await this.scope.reachOf(actor);
     const employees = await this.prisma.attendanceEmployee.findMany({
-      where: { institute_id: actor.institute_id, employee_id: { in: ids } },
-      select: { employee_id: true },
+      where: { AND: [{ institute_id: actor.institute_id, employee_id: { in: ids } }, this.scope.employee(r)] },
+      select: { employee_id: true, branch_id: true },
     });
+    for (const branchId of new Set(employees.map((e) => e.branch_id))) await this.scope.assertWritable(actor, branchId);
     const found = new Set(employees.map((e) => e.employee_id));
     const missing = ids.filter((id) => !found.has(id));
     if (missing.length) throw new NotFoundException(`Employees not found: ${missing.join(', ')}`);
