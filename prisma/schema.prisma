@@ -6681,6 +6681,9 @@ model AttendanceBranch {
   code         String
   address      String?
   is_active    Boolean  @default(true)
+  /// The ERP branch (erp_branches.id) this attendance branch is the mirror of, for a platform sign-in. NULL for one made on the
+  /// module's own login (the whole institute: only a whole-institute grant reaches it). Every class, employee and device follows its branch.
+  erp_branch_id String?
   created_at   DateTime @default(now())
   updated_at   DateTime @updatedAt
 
@@ -6689,6 +6692,7 @@ model AttendanceBranch {
   devices   AttendanceBiometricDevice[]
 
   @@unique([institute_id, code])
+  @@unique([institute_id, erp_branch_id])
   @@index([institute_id])
   @@map("attendance_branches")
 }
