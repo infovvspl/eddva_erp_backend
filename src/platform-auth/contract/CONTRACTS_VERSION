@@ -1,11 +1,11 @@
 # Where the files in this folder come from. COPIES of files in the eddva-contracts repo, refreshed with
 # scripts/sync-contract-files.cjs when the contract changes.
 source: eddva-contracts
-branch: feature/erp-branch-scope
-commit: 4431711573db29bfb6d90e2b406b457bf837af3d
-short: 4431711
-subject: Hostel: platform permission keys (blocks, rooms, residents, allotments, passes, attendance, visitors, mess, complaints, discipline, fees, reports, dashboard, set-up) and role grants
-copied: 2026-11-25
+branch: feature/new-modules-platform-signin
+commit: 37fab38bc7a68a1c114c37ab7d06f80c67529e25
+short: 37fab38
+subject: erp.attendance: module, 29 permission keys, Institute Admin and Centre Head grants
+copied: 2026-11-28
 files:
   permission-modules.ts: permissions.yaml, the module and the allowed scopes of every permission key
   authorize-vectors.json: token/authorize-vectors.json, the golden cases (authorize and lists)

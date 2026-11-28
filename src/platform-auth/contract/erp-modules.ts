@@ -20,6 +20,10 @@ export const ERP_MODULES: Record<string, { name: string; legacyPath: string | nu
     "name": "ERP staff and HR",
     "legacyPath": "/staff"
   },
+  "erp.attendance": {
+    "name": "ERP attendance",
+    "legacyPath": "/attendance"
+  },
   "erp.accounts": {
     "name": "ERP accounts",
     "legacyPath": "/accounts"

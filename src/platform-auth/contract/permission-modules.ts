@@ -916,5 +916,204 @@ export const PERMISSION_MODULES: Record<string, { module: string; scopes: string
     "scopes": [
       "all"
     ]
+  },
+  "erp.attendance.student_attendance.view": {
+    "module": "erp.attendance",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.attendance.student_attendance.mark": {
+    "module": "erp.attendance",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.attendance.student_attendance.approve": {
+    "module": "erp.attendance",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.attendance.staff_attendance.view": {
+    "module": "erp.attendance",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.attendance.staff_attendance.mark": {
+    "module": "erp.attendance",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.attendance.staff_attendance.approve": {
+    "module": "erp.attendance",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.attendance.student.view": {
+    "module": "erp.attendance",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.attendance.student.manage": {
+    "module": "erp.attendance",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.attendance.employee.view": {
+    "module": "erp.attendance",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.attendance.employee.manage": {
+    "module": "erp.attendance",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.attendance.structure.view": {
+    "module": "erp.attendance",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.attendance.structure.manage": {
+    "module": "erp.attendance",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.attendance.subject.manage": {
+    "module": "erp.attendance",
+    "scopes": [
+      "all"
+    ]
+  },
+  "erp.attendance.shift.view": {
+    "module": "erp.attendance",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.attendance.shift.manage": {
+    "module": "erp.attendance",
+    "scopes": [
+      "all"
+    ]
+  },
+  "erp.attendance.shift.assign": {
+    "module": "erp.attendance",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.attendance.leave.view": {
+    "module": "erp.attendance",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.attendance.leave.create": {
+    "module": "erp.attendance",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.attendance.leave.approve": {
+    "module": "erp.attendance",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.attendance.correction.view": {
+    "module": "erp.attendance",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.attendance.correction.create": {
+    "module": "erp.attendance",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.attendance.correction.approve": {
+    "module": "erp.attendance",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.attendance.biometric.view": {
+    "module": "erp.attendance",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.attendance.biometric.manage": {
+    "module": "erp.attendance",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.attendance.report.view": {
+    "module": "erp.attendance",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.attendance.dashboard.view": {
+    "module": "erp.attendance",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.attendance.notification.view": {
+    "module": "erp.attendance",
+    "scopes": [
+      "all"
+    ]
+  },
+  "erp.attendance.settings.view": {
+    "module": "erp.attendance",
+    "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.attendance.settings.manage": {
+    "module": "erp.attendance",
+    "scopes": [
+      "all"
+    ]
   }
 };
