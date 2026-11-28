@@ -7772,6 +7772,9 @@ model CrmBranch {
   city         String?
   address      String?
   is_active    Boolean  @default(true)
+  /// The ERP branch (erp_branches.id) this CRM branch is the mirror of, for a platform sign-in. NULL for one made on the module's own
+  /// login (the whole institute: only a whole-institute grant reaches it). Salespeople, leads and sales follow their branch.
+  erp_branch_id String?
   created_at   DateTime @default(now())
   updated_at   DateTime @updatedAt
 
@@ -7781,6 +7784,7 @@ model CrmBranch {
 
   @@unique([institute_id, name])
   @@unique([institute_id, code])
+  @@unique([institute_id, erp_branch_id])
   @@map("crm_branches")
 }
 
