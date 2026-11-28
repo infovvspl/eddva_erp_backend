@@ -31,6 +31,8 @@ import {
 import { CrmCoreService } from '../common/crm-core.service';
 import { clean } from '../common/crm-logic';
 import { isValidTimeZone } from '../common/crm-time.util';
+import type { CrmActor } from '../common/crm-actor';
+import { CrmScopeService } from '../common/crm-scope.service';
 
 // ── DTOs ────────────────────────────────────────────────────────────────────
 
@@ -136,6 +138,7 @@ export class CrmSetupService {
     private readonly prisma: PrismaService,
     private readonly core: CrmCoreService,
     private readonly audit: CrmAuditService,
+    private readonly scope: CrmScopeService,
   ) {}
 
   // Settings
@@ -174,9 +177,20 @@ export class CrmSetupService {
   }
 
   // Branches
-  async listBranches(instituteId: string) {
+  /**
+   * The branches. On a platform sign-in they are the ERP branches the person reaches (each is mirrored here on first use): branches are
+   * managed on the platform, so none is made, renamed or deleted from here.
+   */
+  async listBranches(who: CrmActor | string) {
+    const instituteId = typeof who === 'string' ? who : who.institute_id;
+    let only: { branch_id: { in: number[] } } | undefined;
+    if (typeof who !== 'string' && who.platform) {
+      const r = await this.scope.reachOf(who);
+      if (r.unrestricted) await this.scope.ensureMirrors(who);
+      else only = { branch_id: { in: r.ids } };
+    }
     const rows = await this.prisma.crmBranch.findMany({
-      where: { institute_id: instituteId },
+      where: { institute_id: instituteId, ...(only ?? {}) },
       orderBy: { name: 'asc' },
       include: {
         _count: { select: { leads: true, salespeople: true, sales: true } },

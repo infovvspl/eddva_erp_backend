@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { Transform } from 'class-transformer';
 import {
@@ -19,6 +19,10 @@ import { BusinessException } from '../common/business-exception';
 import { CrmAuditService } from '../common/crm-audit.service';
 import { CRM_ENTITY, PageQueryDto, trim } from '../common/crm-common';
 import { CrmCoreService } from '../common/crm-core.service';
+import type { CrmActor } from '../common/crm-actor';
+import { CrmScopeService } from '../common/crm-scope.service';
+import { CrmCustomersService } from '../leads/customers.service';
+import { CrmLeadsService } from '../leads/leads.service';
 import { clean, num, r2 } from '../common/crm-logic';
 import { buildMeta, parsePagination } from '../common/pagination.util';
 import {
@@ -125,9 +129,12 @@ export class CrmSalesService {
     private readonly prisma: PrismaService,
     private readonly core: CrmCoreService,
     private readonly audit: CrmAuditService,
+    private readonly scope: CrmScopeService,
+    private readonly customers: CrmCustomersService,
+    private readonly leads: CrmLeadsService,
   ) {}
 
-  private async loadSale(actor: CrmPlatformUser, id: number) {
+  private async loadSale(actor: CrmPlatformUser, id: number, forWrite = false) {
     const s = await this.prisma.crmSale.findFirst({
       where: { sale_id: id, institute_id: actor.institute_id },
       include: SALE_INCLUDE,
@@ -135,6 +142,8 @@ export class CrmSalesService {
     const vis = await this.core.visibility(actor);
     if (!s || !this.core.canSee(vis, s.user_id))
       throw new NotFoundException(`Sale #${id} not found`);
+    // a sale of a closed branch can be read but not changed
+    if (forWrite) await this.scope.assertWritable(actor as CrmActor, s.branch_id);
     return s;
   }
 
@@ -218,14 +227,19 @@ export class CrmSalesService {
         'INVALID_CUSTOMER',
         'Unknown or archived customer',
       );
+    // a caller kept to a branch (a platform sign-in, or a bound salesperson) can only book a sale against a customer and lead they may
+    // see and change; the module login of someone with no branch is unchanged
+    const kept = await this.core.branchKept(actor as CrmActor);
+    if (kept) await this.customers.loadCustomer(actor, dto.customer_id, true);
     if (dto.lead_id) {
       const lead = await this.prisma.crmLead.findFirst({
         where: { lead_id: dto.lead_id, institute_id: inst },
       });
       if (!lead) throw new BusinessException('INVALID_LEAD', 'Unknown lead');
+      if (kept) await this.leads.loadLead(actor, dto.lead_id, undefined, true);
     }
     const userId = dto.user_id ?? actor.eddva_user_id;
-    const credited = await this.core.requireSalesperson(inst, userId);
+    const credited = await this.core.requireSalesperson(inst, userId, actor as CrmActor);
     const vis = await this.core.visibility(actor);
     if (!this.core.canSee(vis, userId)) {
       throw new BusinessException(
@@ -247,6 +261,7 @@ export class CrmSalesService {
     }
     await this.core.assertCommissionOpen(this.prisma, inst, userId, ymd);
     const profile = await this.core.profileOf(inst, userId);
+    const saleBranch = await this.core.branchFor(actor as CrmActor, dto.branch_id, profile?.branch_id, customer.branch_id);
     const sale = await this.prisma.$transaction(async (tx) => {
       const sale_no = await this.core.nextSaleNo(tx, inst);
       return tx.crmSale.create({
@@ -257,8 +272,7 @@ export class CrmSalesService {
           customer_id: dto.customer_id,
           user_id: userId,
           user_name: credited.user_name,
-          branch_id:
-            dto.branch_id ?? profile?.branch_id ?? customer.branch_id ?? null,
+          branch_id: saleBranch,
           amount: dto.amount,
           sale_date: dateOnly(ymd),
           description: clean(dto.description),
@@ -277,7 +291,7 @@ export class CrmSalesService {
   }
 
   async update(actor: CrmPlatformUser, id: number, dto: UpdateSaleDto) {
-    const s = await this.loadSale(actor, id);
+    const s = await this.loadSale(actor, id, true);
     if (s.status !== 'active')
       throw new BusinessException(
         'SALE_CANCELLED',
@@ -303,7 +317,7 @@ export class CrmSalesService {
     await this.core.assertCommissionOpen(this.prisma, inst, newUser, newYmd);
     let userName = s.user_name;
     if (dto.user_id && dto.user_id !== s.user_id) {
-      userName = (await this.core.requireSalesperson(inst, dto.user_id))
+      userName = (await this.core.requireSalesperson(inst, dto.user_id, actor as CrmActor))
         .user_name;
     }
     if (dto.amount !== undefined) {
@@ -330,7 +344,8 @@ export class CrmSalesService {
         ...(dto.user_id !== undefined
           ? { user_id: dto.user_id, user_name: userName }
           : {}),
-        ...(dto.branch_id !== undefined ? { branch_id: dto.branch_id } : {}),
+        // an edit never moves a sale to another branch on a platform sign-in
+        ...(dto.branch_id !== undefined && !(actor as CrmActor).platform ? { branch_id: dto.branch_id } : {}),
       },
       include: SALE_INCLUDE,
     });
@@ -344,7 +359,7 @@ export class CrmSalesService {
   }
 
   async cancel(actor: CrmPlatformUser, id: number, dto: CancelSaleDto) {
-    const s = await this.loadSale(actor, id);
+    const s = await this.loadSale(actor, id, true);
     if (s.status !== 'active')
       throw new BusinessException(
         'SALE_CANCELLED',
@@ -383,7 +398,7 @@ export class CrmSalesService {
   }
 
   async addPayment(actor: CrmPlatformUser, saleId: number, dto: PaymentDto) {
-    const s = await this.loadSale(actor, saleId);
+    const s = await this.loadSale(actor, saleId, true);
     if (s.status !== 'active')
       throw new BusinessException(
         'SALE_CANCELLED',
@@ -442,7 +457,7 @@ export class CrmSalesService {
     saleId: number,
     paymentId: number,
   ) {
-    await this.loadSale(actor, saleId);
+    await this.loadSale(actor, saleId, true);
     const p = await this.prisma.crmSalePayment.findFirst({
       where: {
         payment_id: paymentId,

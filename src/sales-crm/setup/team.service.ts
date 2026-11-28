@@ -2,6 +2,7 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  UnprocessableEntityException,
 } from '@nestjs/common';
 import { Transform } from 'class-transformer';
 import {
@@ -32,6 +33,8 @@ import {
   emptyToUndefined,
 } from '../common/crm-common';
 import { CrmCoreService } from '../common/crm-core.service';
+import type { CrmActor } from '../common/crm-actor';
+import { CrmScopeService } from '../common/crm-scope.service';
 import { clean, num } from '../common/crm-logic';
 import { dateOnly, isYmd, ymdOf } from '../common/crm-time.util';
 import { CrmDynamicRolesService } from '../roles-permissions/crm-dynamic-roles.service';
@@ -115,7 +118,14 @@ export class CrmTeamService {
     private readonly core: CrmCoreService,
     private readonly roles: CrmDynamicRolesService,
     private readonly audit: CrmAuditService,
+    private readonly scope: CrmScopeService,
   ) {}
+
+  /** The person must be one the caller may see (a caller kept to a branch only sees their branch's people); otherwise: not found. */
+  private async assertPersonVisible(actor: CrmPlatformUser, userId: string): Promise<void> {
+    const kept = await this.core.branchKept(actor as CrmActor);
+    if (kept && !this.core.canSee(kept, userId)) throw new NotFoundException('That user does not exist in this institute');
+  }
 
   async list(
     actor: CrmPlatformUser,
@@ -219,7 +229,9 @@ export class CrmTeamService {
         'Only an Institute Admin can create sign-in accounts',
       );
     }
-    await this.validateLinks(actor.institute_id, null, dto);
+    await this.validateLinks(actor.institute_id, null, dto, actor as CrmActor);
+    // on a platform sign-in a new salesperson joins the branch the caller works in (named, or their only one), never another
+    const newBranch = (actor as CrmActor).platform ? await this.core.branchFor(actor as CrmActor, dto.branch_id) : (dto.branch_id ?? null);
     const eddva_user_id = `crm_${randomUUID()}`;
     const login = await this.roles.assignUser(actor, {
       eddva_user_id,
@@ -236,7 +248,7 @@ export class CrmTeamService {
         name: dto.user_name,
         phone: clean(dto.phone),
         employee_code: clean(dto.employee_code),
-        branch_id: dto.branch_id ?? null,
+        branch_id: newBranch,
         manager_user_id: clean(dto.manager_user_id),
         commission_plan_id: dto.commission_plan_id ?? null,
         joined_on: dto.joined_on ? dateOnly(dto.joined_on) : null,
@@ -261,7 +273,16 @@ export class CrmTeamService {
     });
     if (!login)
       throw new NotFoundException('That user does not exist in this institute');
-    await this.validateLinks(actor.institute_id, userId, dto);
+    await this.assertPersonVisible(actor, userId);
+    await this.core.assertPeopleWritable(actor as CrmActor, [userId]);
+    if ((actor as CrmActor).platform && dto.branch_id !== undefined) {
+      // an edit never moves a salesperson to another branch on a platform sign-in
+      const cur = await this.core.profileOf(actor.institute_id, userId);
+      if ((cur?.branch_id ?? null) !== (dto.branch_id ?? null)) {
+        throw new UnprocessableEntityException({ message: 'A salesperson cannot be moved to another branch here.', error: 'BRANCH_CHANGE_NOT_ALLOWED' });
+      }
+    }
+    await this.validateLinks(actor.institute_id, userId, dto, actor as CrmActor);
     if (dto.joined_on !== undefined && !isYmd(dto.joined_on)) {
       throw new BusinessException(
         'INVALID_DATE',
@@ -325,6 +346,8 @@ export class CrmTeamService {
     });
     if (!login)
       throw new NotFoundException('That user does not exist in this institute');
+    await this.assertPersonVisible(actor, userId);
+    await this.core.assertPeopleWritable(actor as CrmActor, [userId]);
     await this.prisma.crmUserDynamicRole.update({
       where: { id: login.id },
       data: { is_active: active },
@@ -357,10 +380,13 @@ export class CrmTeamService {
         'Choose a different salesperson to transfer to',
       );
     }
+    await this.assertPersonVisible(actor, fromUserId);
     const to = await this.core.requireSalesperson(
       actor.institute_id,
       dto.to_user_id,
+      actor as CrmActor,
     );
+    await this.core.assertPeopleWritable(actor as CrmActor, [fromUserId, dto.to_user_id]);
     const toProfile = await this.core.profileOf(
       actor.institute_id,
       to.eddva_user_id,
@@ -420,6 +446,7 @@ export class CrmTeamService {
       manager_user_id?: string | null;
       commission_plan_id?: number | null;
     },
+    actor?: CrmActor,
   ) {
     if (dto.branch_id) {
       const b = await this.prisma.crmBranch.findFirst({
@@ -457,7 +484,7 @@ export class CrmTeamService {
           'A salesperson cannot report to themselves',
         );
       }
-      await this.core.requireSalesperson(instituteId, manager);
+      await this.core.requireSalesperson(instituteId, manager, actor);
       if (userId) {
         // Walk up from the proposed manager; reaching this user would make a reporting loop.
         let cursor: string | null = manager;
@@ -520,7 +547,8 @@ export class CrmTargetsService {
         'A yearly target has no month',
       );
     }
-    await this.core.requireSalesperson(actor.institute_id, dto.user_id);
+    await this.core.requireSalesperson(actor.institute_id, dto.user_id, actor as CrmActor);
+    await this.core.assertPeopleWritable(actor as CrmActor, [dto.user_id]);
     const month = dto.period === 'year' ? 0 : (dto.month as number);
     const values = {
       ...(dto.revenue_target !== undefined
@@ -585,6 +613,9 @@ export class CrmTargetsService {
       where: { target_id: id, institute_id: actor.institute_id },
     });
     if (!row) throw new NotFoundException(`Target #${id} not found`);
+    const kept = await this.core.branchKept(actor as CrmActor);
+    if (kept && !this.core.canSee(kept, row.user_id)) throw new NotFoundException(`Target #${id} not found`);
+    await this.core.assertPeopleWritable(actor as CrmActor, [row.user_id]);
     await this.prisma.crmTarget.delete({ where: { target_id: id } });
     await this.audit.log(actor, {
       entityType: CRM_ENTITY.TARGET,

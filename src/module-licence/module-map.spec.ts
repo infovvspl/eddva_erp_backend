@@ -19,8 +19,8 @@ describe('prefixOf', () => {
 });
 
 describe('the prefix rules', () => {
-  it('map the 14 ERP prefixes, each to a module that exists in the contract', () => {
-    expect(PREFIX_RULES).toHaveLength(14);
+  it('map the 15 ERP prefixes, each to a module that exists in the contract', () => {
+    expect(PREFIX_RULES).toHaveLength(15);
     for (const rule of PREFIX_RULES) {
       expect(rule.modules.length).toBeGreaterThan(0);
       for (const m of rule.modules) expect(ERP_MODULES[m]).toBeDefined();
@@ -40,8 +40,8 @@ describe('the prefix rules', () => {
     }
   });
 
-  it('the primary module of a prefix is the one an old-style login is checked against, so it has a legacy path (erp.sales has none)', () => {
-    expect(legacyPathOf('erp.sales')).toBeNull();
+  it('the primary module of a prefix is the one an old-style login is checked against, so it has a legacy path (erp.sales is /sales-crm)', () => {
+    expect(legacyPathOf('erp.sales')).toBe('/sales-crm');
     for (const rule of PREFIX_RULES) expect(legacyPathOf(rule.modules[0])).not.toBeNull();
   });
 
@@ -54,8 +54,8 @@ describe('the prefix rules', () => {
     for (const e of EXEMPT_PREFIXES) expect(PREFIX_RULES.some((r) => r.prefix === e)).toBe(false);
   });
 
-  it('the modules the LMS catalogue does not list are exactly erp.attendance, erp.fees and erp.hr, and all are real modules', () => {
-    expect([...UNLISTED_IN_LMS_CATALOGUE].sort()).toEqual(['erp.attendance', 'erp.fees', 'erp.hr']);
+  it('the modules the LMS catalogue does not list are exactly erp.attendance, erp.fees, erp.hr and erp.sales, and all are real modules', () => {
+    expect([...UNLISTED_IN_LMS_CATALOGUE].sort()).toEqual(['erp.attendance', 'erp.fees', 'erp.hr', 'erp.sales']);
     for (const m of UNLISTED_IN_LMS_CATALOGUE) expect(ERP_MODULES[m]).toBeDefined();
   });
 });

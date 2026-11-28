@@ -35,6 +35,8 @@ import {
   trim,
 } from '../common/crm-common';
 import { CrmCoreService, Visibility } from '../common/crm-core.service';
+import type { CrmActor } from '../common/crm-actor';
+import { CrmScopeService } from '../common/crm-scope.service';
 import { CrmNotificationService } from '../common/crm-notification.service';
 import {
   clean,
@@ -327,12 +329,13 @@ export class CrmLeadsService {
     private readonly access: CrmAccessService,
     private readonly audit: CrmAuditService,
     private readonly notifications: CrmNotificationService,
+    private readonly scope: CrmScopeService,
   ) {}
 
   // ── Reading ───────────────────────────────────────────────────────────────
 
   /** A lead the actor may see, or 404 (never reveal that someone else's lead exists). */
-  async loadLead(actor: CrmPlatformUser, id: number, vis?: Visibility) {
+  async loadLead(actor: CrmPlatformUser, id: number, vis?: Visibility, forWrite = false) {
     const lead = await this.prisma.crmLead.findFirst({
       where: { lead_id: id, institute_id: actor.institute_id },
       include: LEAD_INCLUDE,
@@ -340,18 +343,22 @@ export class CrmLeadsService {
     const v = vis ?? (await this.core.visibility(actor));
     if (!lead || !this.leadVisible(v, lead))
       throw new NotFoundException(`Lead #${id} not found`);
+    // a lead of a closed branch can be read but not changed (a module login is never refused here)
+    if (forWrite) await this.scope.assertWritable(actor as CrmActor, lead.branch_id);
     return lead;
   }
 
   private leadVisible(
     vis: Visibility,
-    lead: { assigned_to: string | null; created_by: string },
+    lead: { assigned_to: string | null; created_by: string; branch_id?: number | null },
   ): boolean {
     return (
       vis.all ||
       (lead.assigned_to
         ? vis.ids.includes(lead.assigned_to)
-        : vis.ids.includes(lead.created_by))
+        : vis.ids.includes(lead.created_by)) ||
+      // a lead of the caller's branch that nobody owns yet
+      (!lead.assigned_to && lead.branch_id != null && !!vis.branchIds?.includes(lead.branch_id))
     );
   }
 
@@ -361,6 +368,21 @@ export class CrmLeadsService {
       OR: [
         { assigned_to: { in: vis.ids } },
         { assigned_to: null, created_by: { in: vis.ids } },
+        ...(vis.branchIds?.length ? [{ assigned_to: null, branch_id: { in: vis.branchIds } }] : []),
+      ],
+    };
+  }
+
+  /** Customers a caller kept to a branch can see: the same rule as CrmCustomersService.scopeWhere. */
+  private customerScope(vis: Visibility): Prisma.CrmCustomerWhereInput {
+    if (vis.all) return {};
+    return {
+      OR: [
+        { owner_user_id: { in: vis.ids } },
+        { created_by: { in: vis.ids } },
+        { leads: { some: { assigned_to: { in: vis.ids } } } },
+        { sales: { some: { user_id: { in: vis.ids } } } },
+        ...(vis.branchIds?.length ? [{ owner_user_id: null, branch_id: { in: vis.branchIds } }] : []),
       ],
     };
   }
@@ -716,6 +738,7 @@ export class CrmLeadsService {
       email?: string | null;
     },
     excludeLeadId?: number,
+    kept?: Visibility,
   ): Promise<DuplicateMatch[]> {
     const phones = [normPhone(keys.phone), normPhone(keys.alt_phone)].filter(
       (p): p is string => !!p,
@@ -731,6 +754,7 @@ export class CrmLeadsService {
           institute_id: instituteId,
           archived_at: null,
           ...(excludeLeadId ? { lead_id: { not: excludeLeadId } } : {}),
+          ...(kept ? { AND: [this.scopeWhere(kept)] } : {}),
           OR: or,
         },
         include: { stage: { select: { name: true } } },
@@ -741,6 +765,7 @@ export class CrmLeadsService {
         where: {
           institute_id: instituteId,
           archived_at: null,
+          ...(kept ? { AND: [this.customerScope(kept)] } : {}),
           OR: or,
         },
         orderBy: { created_at: 'desc' },
@@ -788,6 +813,7 @@ export class CrmLeadsService {
       actor.institute_id,
       q,
       q.exclude_id,
+      await this.core.branchKept(actor as CrmActor),
     );
     return { has_duplicates: matches.length > 0, matches };
   }
@@ -902,7 +928,7 @@ export class CrmLeadsService {
       if (dto.assigned_to !== actor.eddva_user_id) {
         await this.access.assertPermission(actor, 'leads', 'assign');
       }
-      await this.core.requireSalesperson(inst, dto.assigned_to);
+      await this.core.requireSalesperson(inst, dto.assigned_to, actor as CrmActor);
       assignee = dto.assigned_to;
     } else if (!this.core.isAdmin(actor)) {
       assignee = actor.eddva_user_id;
@@ -910,11 +936,11 @@ export class CrmLeadsService {
     const assigneeProfile = assignee
       ? await this.core.profileOf(inst, assignee)
       : null;
-    const branchId = dto.branch_id ?? assigneeProfile?.branch_id ?? null;
+    const branchId = await this.core.branchFor(actor as CrmActor, dto.branch_id, assigneeProfile?.branch_id);
 
     let duplicateOfId: number | null = null;
     if (settings.duplicate_check) {
-      const matches = await this.findDuplicates(inst, dto);
+      const matches = await this.findDuplicates(inst, dto, undefined, await this.core.branchKept(actor as CrmActor));
       if (matches.length > 0) {
         if (!dto.allow_duplicate) {
           throw new BusinessException(
@@ -1164,7 +1190,7 @@ export class CrmLeadsService {
   // ── Updating ──────────────────────────────────────────────────────────────
 
   async update(actor: CrmPlatformUser, id: number, dto: UpdateLeadDto) {
-    const lead = await this.loadLead(actor, id);
+    const lead = await this.loadLead(actor, id, undefined, true);
     this.assertEditable(lead);
     const inst = actor.institute_id;
     if (
@@ -1204,7 +1230,7 @@ export class CrmLeadsService {
       (await this.core.settings(inst)).duplicate_check &&
       !dto.allow_duplicate
     ) {
-      const matches = await this.findDuplicates(inst, next, id);
+      const matches = await this.findDuplicates(inst, next, id, await this.core.branchKept(actor as CrmActor));
       if (matches.length > 0) {
         throw new BusinessException(
           'DUPLICATE_LEAD',
@@ -1297,10 +1323,10 @@ export class CrmLeadsService {
   }
 
   async assign(actor: CrmPlatformUser, id: number, dto: AssignLeadDto) {
-    const lead = await this.loadLead(actor, id);
+    const lead = await this.loadLead(actor, id, undefined, true);
     this.assertEditable(lead);
     const to = dto.assigned_to
-      ? await this.core.requireSalesperson(actor.institute_id, dto.assigned_to)
+      ? await this.core.requireSalesperson(actor.institute_id, dto.assigned_to, actor as CrmActor)
       : null;
     if ((to?.eddva_user_id ?? null) === lead.assigned_to) {
       throw new BusinessException(
@@ -1395,7 +1421,7 @@ export class CrmLeadsService {
   // ── Pipeline ──────────────────────────────────────────────────────────────
 
   async moveStage(actor: CrmPlatformUser, id: number, dto: MoveStageDto) {
-    const lead = await this.loadLead(actor, id);
+    const lead = await this.loadLead(actor, id, undefined, true);
     const target = await this.requireStage(actor.institute_id, dto.stage_id);
     if (target.kind === 'won') {
       await this.access.assertPermission(actor, 'leads', 'convert');
@@ -1468,7 +1494,7 @@ export class CrmLeadsService {
   }
 
   async setHold(actor: CrmPlatformUser, id: number, dto: HoldDto) {
-    const lead = await this.loadLead(actor, id);
+    const lead = await this.loadLead(actor, id, undefined, true);
     if (lead.status !== 'open' && lead.status !== 'on_hold') {
       throw new BusinessException(
         'LEAD_CLOSED',
@@ -1502,7 +1528,7 @@ export class CrmLeadsService {
   }
 
   async convert(actor: CrmPlatformUser, id: number, dto: ConvertLeadDto) {
-    const lead = await this.loadLead(actor, id);
+    const lead = await this.loadLead(actor, id, undefined, true);
     const inst = actor.institute_id;
     if (lead.status !== 'open' && lead.status !== 'on_hold') {
       throw new BusinessException(
@@ -1534,7 +1560,7 @@ export class CrmLeadsService {
         'Assign the lead to a salesperson (or choose who is credited with the sale) before converting it',
       );
     }
-    const credited = await this.core.requireSalesperson(inst, creditedId);
+    const credited = await this.core.requireSalesperson(inst, creditedId, actor as CrmActor);
     const settings = await this.core.settings(inst);
     const saleYmd = dto.sale_date ?? localYmd(new Date(), settings.timezone);
     if (!isYmd(saleYmd))
@@ -1702,7 +1728,7 @@ export class CrmLeadsService {
   }
 
   async lose(actor: CrmPlatformUser, id: number, dto: LoseLeadDto) {
-    const lead = await this.loadLead(actor, id);
+    const lead = await this.loadLead(actor, id, undefined, true);
     const inst = actor.institute_id;
     if (lead.status !== 'open' && lead.status !== 'on_hold') {
       throw new BusinessException(
@@ -1768,7 +1794,7 @@ export class CrmLeadsService {
   }
 
   async reopen(actor: CrmPlatformUser, id: number, dto: ReopenLeadDto) {
-    const lead = await this.loadLead(actor, id);
+    const lead = await this.loadLead(actor, id, undefined, true);
     const inst = actor.institute_id;
     if (lead.status !== 'won' && lead.status !== 'lost') {
       throw new BusinessException(
@@ -1832,7 +1858,7 @@ export class CrmLeadsService {
   }
 
   async archive(actor: CrmPlatformUser, id: number, archive: boolean) {
-    const lead = await this.loadLead(actor, id);
+    const lead = await this.loadLead(actor, id, undefined, true);
     if (archive === (lead.archived_at !== null)) {
       throw new BusinessException(
         'NO_CHANGE',
@@ -1856,7 +1882,7 @@ export class CrmLeadsService {
 
   /** Folds duplicate leads into one record, keeping every activity, task, contact and sale. */
   async merge(actor: CrmPlatformUser, targetId: number, dto: MergeLeadsDto) {
-    const target = await this.loadLead(actor, targetId);
+    const target = await this.loadLead(actor, targetId, undefined, true);
     if (target.archived_at)
       throw new BusinessException(
         'INVALID_MERGE',
@@ -1870,7 +1896,7 @@ export class CrmLeadsService {
       );
     const vis = await this.core.visibility(actor);
     const sources: Array<Awaited<ReturnType<CrmLeadsService['loadLead']>>> = [];
-    for (const sid of ids) sources.push(await this.loadLead(actor, sid, vis));
+    for (const sid of ids) sources.push(await this.loadLead(actor, sid, vis, true));
     for (const s of sources) {
       if (s.archived_at)
         throw new BusinessException(

@@ -30,6 +30,8 @@ import {
   localYmd,
   monthRange,
 } from '../common/crm-time.util';
+import { PlatformOrLegacyGuard } from '../../platform-auth/platform-or-legacy.guard';
+import { RequirePlatformPermission } from '../../platform-auth/require-platform-permission';
 
 export class NotificationQueryDto extends PageQueryDto {
   @IsOptional() @Transform(toBool) @IsBoolean() unread?: boolean;
@@ -82,6 +84,8 @@ export class CrmDashboardService {
           OR: [
             { assigned_to: { in: ids } },
             { assigned_to: null, created_by: { in: ids } },
+            // a lead of the caller's branch that nobody owns yet
+            ...(!vis.all && vis.branchIds?.length ? [{ assigned_to: null, branch_id: { in: vis.branchIds } }] : []),
           ],
         }
       : {};
@@ -233,7 +237,7 @@ export class CrmDashboardService {
           ],
         },
       }),
-      vis.all
+      vis.all || vis.branchIds
         ? this.prisma.crmLead.count({
             where: { ...openWhere, assigned_to: null },
           })
@@ -372,13 +376,14 @@ export class CrmDashboardService {
 
 @ApiTags('Sales CRM / Dashboard')
 @ApiBearerAuth()
-@UseGuards(CrmJwtGuard, CrmPermissionsGuard)
+@UseGuards(PlatformOrLegacyGuard(CrmJwtGuard, CrmPermissionsGuard))
 @Controller('api/sales-crm')
 export class CrmDashboardController {
   constructor(private readonly svc: CrmDashboardService) {}
 
   @Get('dashboard')
   @RequirePermission({ resource: 'dashboard', action: 'read' })
+  @RequirePlatformPermission('erp.sales.dashboard.view', { scope: 'branch', anyBranch: true })
   @ApiOperation({
     summary:
       'Sales dashboard: pipeline, forecast, revenue vs target, follow-ups, leaderboard',
@@ -389,6 +394,7 @@ export class CrmDashboardController {
 
   @Get('notifications')
   @RequirePermission({ resource: 'notifications', action: 'read' })
+  @RequirePlatformPermission('erp.sales.notification.view', { scope: 'branch', anyBranch: true })
   @ApiOperation({ summary: 'My reminders, assignments and escalation notices' })
   notifications(
     @CrmUser() u: CrmPlatformUser,
@@ -399,6 +405,7 @@ export class CrmDashboardController {
 
   @Post('notifications/read')
   @RequirePermission({ resource: 'notifications', action: 'read' })
+  @RequirePlatformPermission('erp.sales.notification.view', { scope: 'branch', anyBranch: true })
   @ApiOperation({ summary: 'Mark notifications read (all, or the given ids)' })
   read(@CrmUser() u: CrmPlatformUser, @Body() dto: MarkReadDto) {
     return this.svc.markRead(u, dto);

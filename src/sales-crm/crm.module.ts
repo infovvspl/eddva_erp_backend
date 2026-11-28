@@ -5,6 +5,7 @@ import { CrmRolesPermissionsModule } from './roles-permissions/crm-roles-permiss
 import { CrmAuditService } from './common/crm-audit.service';
 import { CrmNotificationService } from './common/crm-notification.service';
 import { CrmCoreService } from './common/crm-core.service';
+import { CrmScopeService } from './common/crm-scope.service';
 
 import { CrmSetupService } from './setup/setup.service';
 import { CrmTeamService, CrmTargetsService } from './setup/team.service';
@@ -108,6 +109,7 @@ import {
     CrmAuditService,
     CrmNotificationService,
     CrmCoreService,
+    CrmScopeService,
     CrmSetupService,
     CrmTeamService,
     CrmTargetsService,

@@ -26,13 +26,15 @@ import {
   REPORT_KEYS,
   ReportQueryDto,
 } from './reports.service';
+import { PlatformOrLegacyGuard } from '../../platform-auth/platform-or-legacy.guard';
+import { RequirePlatformPermission } from '../../platform-auth/require-platform-permission';
 
 const FORMATS = ['json', 'xlsx', 'pdf', 'csv'] as const;
 type Format = (typeof FORMATS)[number];
 
 @ApiTags('Sales CRM / Reports')
 @ApiBearerAuth()
-@UseGuards(CrmJwtGuard, CrmPermissionsGuard)
+@UseGuards(PlatformOrLegacyGuard(CrmJwtGuard, CrmPermissionsGuard))
 @Controller('api/sales-crm/reports')
 export class CrmReportsController {
   constructor(
@@ -42,6 +44,7 @@ export class CrmReportsController {
 
   @Get()
   @RequirePermission({ resource: 'reports', action: 'read' })
+  @RequirePlatformPermission('erp.sales.report.view', { scope: 'branch', anyBranch: true })
   @ApiOperation({ summary: 'List the available reports' })
   list() {
     return { reports: REPORT_KEYS, formats: FORMATS };
@@ -49,6 +52,7 @@ export class CrmReportsController {
 
   @Get(':report')
   @RequirePermission({ resource: 'reports', action: 'read' })
+  @RequirePlatformPermission('erp.sales.report.view', { scope: 'branch', anyBranch: true })
   @ApiOperation({
     summary:
       'Run a report as JSON, or export it as Excel (xlsx), PDF or CSV (the latter need reports:export)',

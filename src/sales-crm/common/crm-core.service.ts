@@ -2,10 +2,17 @@ import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import type { CrmPlatformUser } from '../auth/crm-auth.service';
 import { CrmAccessService, isCrmAdmin } from './crm-access.service';
+import type { CrmActor } from './crm-actor';
+import { CrmScopeService } from './crm-scope.service';
 import { BusinessException } from './business-exception';
 import { Db, isUniqueViolation } from './crm-common';
 
-export type Visibility = { all: true } | { all: false; ids: string[] };
+/**
+ * Whose data a caller may see. `ids` are the user ids whose leads, tasks, sales, activities and field work are visible. `branchIds`, when
+ * present, are CRM branches whose records that have a branch of their own but no owner yet (an unassigned lead, a customer nobody owns)
+ * are visible too: it is set only for a caller kept to a branch (a platform Centre Head, or a salesperson bound to a branch).
+ */
+export type Visibility = { all: true } | { all: false; ids: string[]; branchIds?: number[] };
 
 export const DEFAULT_STAGES: ReadonlyArray<{
   name: string;
@@ -59,6 +66,7 @@ export class CrmCoreService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly access: CrmAccessService,
+    private readonly scope: CrmScopeService,
   ) {}
 
   /** The institute's settings row. The first call also seeds the default stages, sources and categories. */
@@ -168,8 +176,45 @@ export class CrmCoreService {
     return out;
   }
 
+  /**
+   * The visibility of a caller who is KEPT TO A BRANCH (a platform Centre Head, or a salesperson bound to one), or undefined for anyone
+   * else. Used where the old code looked across the whole institute (duplicate detection, choosing a salesperson).
+   */
+  async branchKept(actor: CrmActor): Promise<Visibility | undefined> {
+    const vis = await this.visibility(actor);
+    return !vis.all && vis.branchIds ? vis : undefined;
+  }
+
+  /**
+   * The branch a new record lands in: the first branch given (the lead's, the assignee's), else on a platform sign-in the caller's own
+   * (named, only, or none for a whole-institute grant; 422 BRANCH_REQUIRED if several). A module login keeps its old rule: the branch of
+   * the people involved, or none. A branch given to a platform caller must be one they reach, and writable.
+   */
+  async branchFor(actor: CrmActor, ...given: Array<number | null | undefined>): Promise<number | null> {
+    const named = given.find((g) => g != null) ?? null;
+    if (!actor.platform) return named;
+    return this.scope.branchForCreate(actor, named);
+  }
+
+  /** A platform caller may not change what belongs to people of a closed branch (a module login is never refused here). */
+  async assertPeopleWritable(actor: CrmActor, userIds: readonly string[]): Promise<void> {
+    if (!actor.platform || userIds.length === 0) return;
+    const rows = await this.prisma.crmSalesperson.findMany({
+      where: { institute_id: actor.institute_id, eddva_user_id: { in: [...new Set(userIds)] }, branch_id: { not: null } },
+      select: { branch_id: true },
+    });
+    for (const b of new Set(rows.map((r) => r.branch_id))) await this.scope.assertWritable(actor, b);
+  }
+
   /** The active login for this user id, or a business error. Only such users can own leads and sales. */
-  async requireSalesperson(instituteId: string, userId: string) {
+  async requireSalesperson(instituteId: string, userId: string, actor?: CrmActor) {
+    if (actor) {
+      // a caller kept to a branch can only choose people of that branch (someone else's salesperson is simply not there)
+      const kept = await this.branchKept(actor);
+      if (kept && !this.canSee(kept, userId)) {
+        throw new BusinessException('INVALID_SALESPERSON', 'That user is not an active Sales CRM user in this institute', { user_id: userId });
+      }
+    }
     const a = await this.prisma.crmUserDynamicRole.findFirst({
       where: {
         institute_id: instituteId,
@@ -238,11 +283,24 @@ export class CrmCoreService {
    * Whose data this user may see: everyone's (administrators and holders of `team:view_all`), or
    * their own plus that of everybody who reports to them.
    */
-  async visibility(actor: CrmPlatformUser): Promise<Visibility> {
-    if (
-      isCrmAdmin(actor) ||
-      (await this.access.hasPermission(actor, 'team', 'view_all'))
-    ) {
+  async visibility(actor: CrmActor): Promise<Visibility> {
+    // A platform sign-in: the people of the branches the person reaches (plus themselves, for what they created), or everyone for a
+    // whole-institute grant. The module's own roles do not apply here: the platform grants decide.
+    if (actor.platform) {
+      const r = await this.scope.reachOf(actor);
+      if (r.unrestricted) return { all: true };
+      const people = await this.scope.userIdsIn(actor.institute_id, r.ids);
+      return { all: false, ids: [actor.eddva_user_id, ...people], branchIds: r.ids };
+    }
+    // The module's own login. A salesperson who is bound to a branch is kept to it (a manager or administrator with a branch sees that
+    // branch's people, not the whole institute); one with no branch behaves exactly as before.
+    const wide = isCrmAdmin(actor) || (await this.access.hasPermission(actor, 'team', 'view_all'));
+    const profile = await this.profileOf(actor.institute_id, actor.eddva_user_id);
+    if (wide && profile?.branch_id != null) {
+      const people = await this.scope.userIdsIn(actor.institute_id, [profile.branch_id]);
+      return { all: false, ids: [...new Set([actor.eddva_user_id, ...people])], branchIds: [profile.branch_id] };
+    }
+    if (wide) {
       return { all: true };
     }
     const below = await this.descendantsOf(

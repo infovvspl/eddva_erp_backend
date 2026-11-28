@@ -35,6 +35,7 @@ export const PREFIX_RULES: readonly PrefixRule[] = [
   { prefix: 'api/staff', modules: ['erp.hr'] },
   { prefix: 'api/student-fees', modules: ['erp.fees'] },
   { prefix: 'api/attendance', modules: ['erp.attendance'] },
+  { prefix: 'api/sales-crm', modules: ['erp.sales'] },
 ];
 
 /**
@@ -46,7 +47,7 @@ export const PREFIX_RULES: readonly PrefixRule[] = [
  * own module login. They are exempt as whole prefixes (hundreds of routes, listed in the README by prefix, not one by one). When the
  * contract lists a module, move its prefix to PREFIX_RULES.
  */
-export const UNCONTRACTED_PREFIXES: readonly string[] = ['api/sales-crm'];
+export const UNCONTRACTED_PREFIXES: readonly string[] = [];
 
 export const EXEMPT_PREFIXES: readonly string[] = [
   'api/auth', // core login and profile
@@ -73,6 +74,7 @@ export const UNLISTED_IN_LMS_CATALOGUE: ReadonlySet<string> = new Set([
   'erp.hr', // /staff
   'erp.fees', // /student-fees
   'erp.attendance', // /attendance
+  'erp.sales', // /sales-crm
 ]);
 
 /** `api/hostel/rooms/:id` -> `api/hostel`; `/erp-modules/enabled` -> `erp-modules`; `/` -> ``. */

@@ -29,6 +29,9 @@ import { CALL_OUTCOMES, clean } from '../common/crm-logic';
 import { buildMeta, parsePagination } from '../common/pagination.util';
 import { dayRange, localYmd, spanRange } from '../common/crm-time.util';
 import { CrmLeadsService } from '../leads/leads.service';
+import type { CrmActor } from '../common/crm-actor';
+import { CrmScopeService } from '../common/crm-scope.service';
+import { CrmCustomersService } from '../leads/customers.service';
 import { CrmTasksService, CreateTaskDto } from './tasks.service';
 
 export const ACTIVITY_TYPES = [
@@ -129,6 +132,8 @@ export class CrmActivitiesService {
     private readonly access: CrmAccessService,
     private readonly leads: CrmLeadsService,
     private readonly tasks: CrmTasksService,
+    private readonly scope: CrmScopeService,
+    private readonly customers: CrmCustomersService,
   ) {}
 
   async create(actor: CrmPlatformUser, dto: CreateActivityDto) {
@@ -152,27 +157,26 @@ export class CrmActivitiesService {
     }
     let customerId = dto.customer_id ?? null;
     let leadName: string | null = null;
+    let recordBranch: number | null = null;
     if (dto.lead_id) {
-      const lead = await this.leads.loadLead(actor, dto.lead_id);
+      const lead = await this.leads.loadLead(actor, dto.lead_id, undefined, true);
       customerId = customerId ?? lead.customer_id;
       leadName = lead.name;
+      recordBranch = lead.branch_id;
     }
     if (dto.customer_id) {
-      await this.prisma.crmCustomer
-        .findFirstOrThrow({
-          where: { customer_id: dto.customer_id, institute_id: inst },
-          select: { customer_id: true },
-        })
-        .catch(() => {
-          throw new NotFoundException(`Customer #${dto.customer_id} not found`);
-        });
+      // the customer must be one the caller may see (and change): another branch's customer is not found
+      const c = await this.customers.loadCustomer(actor, dto.customer_id, true);
+      recordBranch = recordBranch ?? c.branch_id;
     }
     if (dto.task_id) {
       const t = await this.prisma.crmTask.findFirst({
         where: { task_id: dto.task_id, institute_id: inst },
-        select: { task_id: true },
+        select: { task_id: true, assigned_to: true, created_by: true },
       });
-      if (!t) throw new NotFoundException(`Task #${dto.task_id} not found`);
+      const seen = await this.core.visibility(actor);
+      if (!t || !(this.core.canSee(seen, t.assigned_to) || this.core.canSee(seen, t.created_by)))
+        throw new NotFoundException(`Task #${dto.task_id} not found`);
     }
     if (
       dto.outcome &&
@@ -204,6 +208,11 @@ export class CrmActivitiesService {
       );
     }
     const profile = await this.core.profileOf(inst, actor.eddva_user_id);
+    // the branch of a record: a module login keeps its old rule (its own salesperson profile); a platform caller's is the record's
+    // branch (the lead's or customer's), else the one they work in
+    const activityBranch = (actor as CrmActor).platform
+      ? await this.core.branchFor(actor as CrmActor, recordBranch)
+      : (profile?.branch_id ?? null);
     let created: Prisma.CrmActivityGetPayload<object>;
     try {
       created = await this.prisma.$transaction(async (tx) => {
@@ -226,7 +235,7 @@ export class CrmActivitiesService {
             occurred_at: at,
             user_id: actor.eddva_user_id,
             user_name: actor.user_name,
-            branch_id: profile?.branch_id ?? null,
+            branch_id: activityBranch,
             client_uuid: clean(dto.client_uuid),
           },
         });
@@ -315,7 +324,7 @@ export class CrmActivitiesService {
   }
 
   async update(actor: CrmPlatformUser, id: number, dto: UpdateActivityDto) {
-    await this.find(actor, id);
+    await this.find(actor, id, true);
     if (dto.outcome !== undefined) {
       const cur = await this.prisma.crmActivity.findUniqueOrThrow({
         where: { activity_id: id },
@@ -349,7 +358,7 @@ export class CrmActivitiesService {
   }
 
   async remove(actor: CrmPlatformUser, id: number) {
-    await this.find(actor, id);
+    await this.find(actor, id, true);
     await this.prisma.crmActivity.delete({ where: { activity_id: id } });
     return { deleted: true };
   }
@@ -414,13 +423,15 @@ export class CrmActivitiesService {
     };
   }
 
-  private async find(actor: CrmPlatformUser, id: number) {
+  private async find(actor: CrmPlatformUser, id: number, forWrite = false) {
     const a = await this.prisma.crmActivity.findFirst({
       where: { activity_id: id, institute_id: actor.institute_id },
     });
     const vis = await this.core.visibility(actor);
     if (!a || !this.core.canSee(vis, a.user_id))
       throw new NotFoundException(`Activity #${id} not found`);
+    // an activity of a closed branch can be read but not changed
+    if (forWrite) await this.scope.assertWritable(actor as CrmActor, a.branch_id);
     return a;
   }
 }

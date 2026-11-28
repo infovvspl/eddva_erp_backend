@@ -888,6 +888,7 @@ export class CrmReportsService {
               OR: [
                 { assigned_to: { in: c.users } },
                 { assigned_to: null, created_by: { in: c.users } },
+                ...(!c.vis.all && c.vis.branchIds?.length ? [{ assigned_to: null, branch_id: { in: c.vis.branchIds } }] : []),
               ],
             }
           : {}),
@@ -1413,7 +1414,8 @@ export class CrmReportsService {
     const r = spanRange(c.from, c.to, c.tz);
     const [branches, sales, leads, people, targets] = await Promise.all([
       this.prisma.crmBranch.findMany({
-        where: { institute_id: inst },
+        // a caller kept to a branch only sees their branch's row
+        where: { institute_id: inst, ...(!c.vis.all && c.vis.branchIds ? { branch_id: { in: c.vis.branchIds } } : {}) },
         orderBy: { name: 'asc' },
       }),
       this.prisma.crmSale.findMany({

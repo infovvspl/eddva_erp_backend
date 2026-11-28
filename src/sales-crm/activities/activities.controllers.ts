@@ -34,16 +34,19 @@ import {
   TaskSummaryQueryDto,
   UpdateTaskDto,
 } from './tasks.service';
+import { PlatformOrLegacyGuard } from '../../platform-auth/platform-or-legacy.guard';
+import { RequirePlatformPermission } from '../../platform-auth/require-platform-permission';
 
 @ApiTags('Sales CRM / Activities')
 @ApiBearerAuth()
-@UseGuards(CrmJwtGuard, CrmPermissionsGuard)
+@UseGuards(PlatformOrLegacyGuard(CrmJwtGuard, CrmPermissionsGuard))
 @Controller('api/sales-crm/activities')
 export class ActivitiesController {
   constructor(private readonly svc: CrmActivitiesService) {}
 
   @Get()
   @RequirePermission({ resource: 'activities', action: 'read' })
+  @RequirePlatformPermission('erp.sales.activity.view', { scope: 'branch', anyBranch: true })
   @ApiOperation({
     summary: 'List logged calls, meetings, visits, e-mails and notes',
   })
@@ -53,6 +56,7 @@ export class ActivitiesController {
 
   @Get('daily')
   @RequirePermission({ resource: 'activities', action: 'read' })
+  @RequirePlatformPermission('erp.sales.activity.view', { scope: 'branch', anyBranch: true })
   @ApiOperation({
     summary:
       "A day's activity: counts by type, call minutes, leads touched, follow-ups done",
@@ -63,6 +67,7 @@ export class ActivitiesController {
 
   @Post()
   @RequirePermission({ resource: 'activities', action: 'create' })
+  @RequirePlatformPermission('erp.sales.activity.manage', { scope: 'branch', anyBranch: true })
   @ApiOperation({
     summary:
       'Log a call / meeting / visit / e-mail / note (optionally scheduling the next follow-up)',
@@ -73,6 +78,7 @@ export class ActivitiesController {
 
   @Patch(':id')
   @RequirePermission({ resource: 'activities', action: 'update' })
+  @RequirePlatformPermission('erp.sales.activity.manage', { scope: 'branch', anyBranch: true })
   @ApiOperation({ summary: 'Correct a logged activity' })
   update(
     @CrmUser() u: CrmPlatformUser,
@@ -84,6 +90,7 @@ export class ActivitiesController {
 
   @Delete(':id')
   @RequirePermission({ resource: 'activities', action: 'delete' })
+  @RequirePlatformPermission('erp.sales.activity.manage', { scope: 'branch', anyBranch: true })
   @ApiOperation({ summary: 'Delete a logged activity' })
   remove(@CrmUser() u: CrmPlatformUser, @Param('id', ParseIntPipe) id: number) {
     return this.svc.remove(u, id);
@@ -92,13 +99,14 @@ export class ActivitiesController {
 
 @ApiTags('Sales CRM / Tasks & Follow-ups')
 @ApiBearerAuth()
-@UseGuards(CrmJwtGuard, CrmPermissionsGuard)
+@UseGuards(PlatformOrLegacyGuard(CrmJwtGuard, CrmPermissionsGuard))
 @Controller('api/sales-crm/tasks')
 export class TasksController {
   constructor(private readonly svc: CrmTasksService) {}
 
   @Get()
   @RequirePermission({ resource: 'tasks', action: 'read' })
+  @RequirePlatformPermission('erp.sales.task.view', { scope: 'branch', anyBranch: true })
   @ApiOperation({
     summary:
       'List follow-ups, calls and meetings (bucket: overdue / today / upcoming / completed / escalated)',
@@ -109,6 +117,7 @@ export class TasksController {
 
   @Get('summary')
   @RequirePermission({ resource: 'tasks', action: 'read' })
+  @RequirePlatformPermission('erp.sales.task.view', { scope: 'branch', anyBranch: true })
   @ApiOperation({
     summary:
       'Pending-activity counters: overdue, due today, upcoming, escalated',
@@ -119,6 +128,7 @@ export class TasksController {
 
   @Post()
   @RequirePermission({ resource: 'tasks', action: 'create' })
+  @RequirePlatformPermission('erp.sales.task.manage', { scope: 'branch', anyBranch: true })
   @ApiOperation({
     summary: 'Schedule a follow-up, reminder, call, demo or meeting',
   })
@@ -128,6 +138,7 @@ export class TasksController {
 
   @Post('sweep')
   @RequirePermission({ resource: 'tasks', action: 'assign' })
+  @RequirePlatformPermission('erp.sales.task.sweep', { scope: 'all' })
   @ApiOperation({
     summary:
       'Run the reminder and escalation sweeps for this institute now (they also run on a schedule)',
@@ -146,6 +157,7 @@ export class TasksController {
 
   @Get(':id')
   @RequirePermission({ resource: 'tasks', action: 'read' })
+  @RequirePlatformPermission('erp.sales.task.view', { scope: 'branch', anyBranch: true })
   @ApiOperation({ summary: 'Task detail' })
   get(@CrmUser() u: CrmPlatformUser, @Param('id', ParseIntPipe) id: number) {
     return this.svc.get(u, id);
@@ -153,6 +165,7 @@ export class TasksController {
 
   @Patch(':id')
   @RequirePermission({ resource: 'tasks', action: 'update' })
+  @RequirePlatformPermission('erp.sales.task.manage', { scope: 'branch', anyBranch: true })
   @ApiOperation({
     summary: 'Edit title, notes, priority or reminder of a pending task',
   })
@@ -166,6 +179,7 @@ export class TasksController {
 
   @Patch(':id/reschedule')
   @RequirePermission({ resource: 'tasks', action: 'update' })
+  @RequirePlatformPermission('erp.sales.task.manage', { scope: 'branch', anyBranch: true })
   @ApiOperation({
     summary:
       'Move a pending task to a new time (resets its reminder and escalation clock)',
@@ -180,6 +194,7 @@ export class TasksController {
 
   @Patch(':id/assign')
   @RequirePermission({ resource: 'tasks', action: 'assign' })
+  @RequirePlatformPermission('erp.sales.task.assign', { scope: 'branch', anyBranch: true })
   @ApiOperation({ summary: 'Hand a pending task to another salesperson' })
   reassign(
     @CrmUser() u: CrmPlatformUser,
@@ -191,6 +206,7 @@ export class TasksController {
 
   @Post(':id/complete')
   @RequirePermission({ resource: 'tasks', action: 'complete' })
+  @RequirePlatformPermission('erp.sales.task.manage', { scope: 'branch', anyBranch: true })
   @ApiOperation({
     summary:
       'Complete a task, log the activity and optionally schedule the next one',
@@ -205,6 +221,7 @@ export class TasksController {
 
   @Post(':id/cancel')
   @RequirePermission({ resource: 'tasks', action: 'update' })
+  @RequirePlatformPermission('erp.sales.task.manage', { scope: 'branch', anyBranch: true })
   @ApiOperation({ summary: 'Cancel a pending task' })
   cancel(
     @CrmUser() u: CrmPlatformUser,
@@ -216,6 +233,7 @@ export class TasksController {
 
   @Post(':id/escalate')
   @RequirePermission({ resource: 'tasks', action: 'assign' })
+  @RequirePlatformPermission('erp.sales.task.assign', { scope: 'branch', anyBranch: true })
   @ApiOperation({
     summary:
       'Escalate an overdue task one level up (manager, then administrators)',

@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { Transform } from 'class-transformer';
 import {
@@ -25,6 +25,8 @@ import {
   emptyToUndefined,
 } from '../common/crm-common';
 import { CrmCoreService, Visibility } from '../common/crm-core.service';
+import type { CrmActor } from '../common/crm-actor';
+import { CrmScopeService } from '../common/crm-scope.service';
 import {
   clean,
   isPlausiblePhone,
@@ -140,6 +142,7 @@ export class CrmCustomersService {
     private readonly core: CrmCoreService,
     private readonly audit: CrmAuditService,
     private readonly leads: CrmLeadsService,
+    private readonly scope: CrmScopeService,
   ) {}
 
   private scopeWhere(vis: Visibility): Prisma.CrmCustomerWhereInput {
@@ -150,11 +153,13 @@ export class CrmCustomersService {
         { created_by: { in: vis.ids } },
         { leads: { some: { assigned_to: { in: vis.ids } } } },
         { sales: { some: { user_id: { in: vis.ids } } } },
+        // a customer of the caller's branch that nobody owns yet
+        ...(vis.branchIds?.length ? [{ owner_user_id: null, branch_id: { in: vis.branchIds } }] : []),
       ],
     };
   }
 
-  async loadCustomer(actor: CrmPlatformUser, id: number) {
+  async loadCustomer(actor: CrmPlatformUser, id: number, forWrite = false) {
     const vis = await this.core.visibility(actor);
     const c = await this.prisma.crmCustomer.findFirst({
       where: {
@@ -164,6 +169,8 @@ export class CrmCustomersService {
       },
     });
     if (!c) throw new NotFoundException(`Customer #${id} not found`);
+    // a customer of a closed branch can be read but not changed
+    if (forWrite) await this.scope.assertWritable(actor as CrmActor, c.branch_id);
     return c;
   }
 
@@ -313,7 +320,7 @@ export class CrmCustomersService {
     const inst = actor.institute_id;
     const settings = await this.core.settings(inst);
     if (settings.duplicate_check && !dto.allow_duplicate) {
-      const matches = await this.leads.findDuplicates(inst, dto);
+      const matches = await this.leads.findDuplicates(inst, dto, undefined, await this.core.branchKept(actor as CrmActor));
       const customerMatches = matches.filter((m) => m.type === 'customer');
       if (customerMatches.length > 0) {
         throw new BusinessException(
@@ -325,8 +332,10 @@ export class CrmCustomersService {
       }
     }
     if (dto.owner_user_id)
-      await this.core.requireSalesperson(inst, dto.owner_user_id);
+      await this.core.requireSalesperson(inst, dto.owner_user_id, actor as CrmActor);
     if (dto.branch_id) await this.assertBranch(inst, dto.branch_id);
+    const ownerProfile = dto.owner_user_id ? await this.core.profileOf(inst, dto.owner_user_id) : null;
+    const branchId = await this.core.branchFor(actor as CrmActor, dto.branch_id, ownerProfile?.branch_id);
     const created = await this.prisma.$transaction(async (tx) => {
       const c = await tx.crmCustomer.create({
         data: {
@@ -343,7 +352,7 @@ export class CrmCustomersService {
           state: clean(dto.state),
           postal_code: clean(dto.postal_code),
           notes: clean(dto.notes),
-          branch_id: dto.branch_id ?? null,
+          branch_id: branchId,
           owner_user_id:
             dto.owner_user_id ??
             (this.core.isAdmin(actor) ? null : actor.eddva_user_id),
@@ -364,7 +373,7 @@ export class CrmCustomersService {
   }
 
   async update(actor: CrmPlatformUser, id: number, dto: UpdateCustomerDto) {
-    const cur = await this.loadCustomer(actor, id);
+    const cur = await this.loadCustomer(actor, id, true);
     if (dto.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(dto.email)) {
       throw new BusinessException('INVALID_EMAIL', 'email is not valid');
     }
@@ -402,9 +411,13 @@ export class CrmCustomersService {
       }
     }
     if (dto.owner_user_id)
-      await this.core.requireSalesperson(actor.institute_id, dto.owner_user_id);
+      await this.core.requireSalesperson(actor.institute_id, dto.owner_user_id, actor as CrmActor);
     if (dto.branch_id)
       await this.assertBranch(actor.institute_id, dto.branch_id);
+    if ((actor as CrmActor).platform && dto.branch_id !== undefined && dto.branch_id !== cur.branch_id) {
+      // an edit never moves a record to another branch on a platform sign-in
+      throw new UnprocessableEntityException({ message: 'A customer cannot be moved to another branch.', error: 'BRANCH_CHANGE_NOT_ALLOWED' });
+    }
     await this.prisma.crmCustomer.update({
       where: { customer_id: id },
       data: {
@@ -439,7 +452,7 @@ export class CrmCustomersService {
   }
 
   async archive(actor: CrmPlatformUser, id: number, archive: boolean) {
-    const c = await this.loadCustomer(actor, id);
+    const c = await this.loadCustomer(actor, id, true);
     if (archive === (c.archived_at !== null)) {
       throw new BusinessException(
         'NO_CHANGE',
@@ -579,6 +592,7 @@ export class CrmContactsService {
     actor: CrmPlatformUser,
     leadId?: number | null,
     customerId?: number | null,
+    forWrite = false,
   ) {
     if (!leadId && !customerId) {
       throw new BusinessException(
@@ -586,8 +600,8 @@ export class CrmContactsService {
         'A contact belongs to a lead or a customer (lead_id or customer_id)',
       );
     }
-    if (leadId) await this.leads.loadLead(actor, leadId);
-    if (customerId) await this.customers.loadCustomer(actor, customerId);
+    if (leadId) await this.leads.loadLead(actor, leadId, undefined, forWrite);
+    if (customerId) await this.customers.loadCustomer(actor, customerId, forWrite);
   }
 
   async list(actor: CrmPlatformUser, q: ContactQueryDto) {
@@ -603,7 +617,7 @@ export class CrmContactsService {
   }
 
   async create(actor: CrmPlatformUser, dto: ContactDto) {
-    await this.assertParent(actor, dto.lead_id, dto.customer_id);
+    await this.assertParent(actor, dto.lead_id, dto.customer_id, true);
     if (!clean(dto.phone) && !clean(dto.email)) {
       throw new BusinessException(
         'INVALID_CONTACT',
@@ -653,7 +667,7 @@ export class CrmContactsService {
   }
 
   async update(actor: CrmPlatformUser, id: number, dto: UpdateContactDto) {
-    const c = await this.find(actor, id);
+    const c = await this.find(actor, id, true);
     if (dto.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(dto.email)) {
       throw new BusinessException('INVALID_EMAIL', 'email is not valid');
     }
@@ -706,7 +720,7 @@ export class CrmContactsService {
   }
 
   async remove(actor: CrmPlatformUser, id: number) {
-    const c = await this.find(actor, id);
+    const c = await this.find(actor, id, true);
     await this.prisma.$transaction(async (tx) => {
       await tx.crmContact.delete({ where: { contact_id: id } });
       if (c.is_primary) {
@@ -728,12 +742,12 @@ export class CrmContactsService {
     return { deleted: true };
   }
 
-  private async find(actor: CrmPlatformUser, id: number) {
+  private async find(actor: CrmPlatformUser, id: number, forWrite = false) {
     const c = await this.prisma.crmContact.findFirst({
       where: { contact_id: id, institute_id: actor.institute_id },
     });
     if (!c) throw new NotFoundException(`Contact #${id} not found`);
-    await this.assertParent(actor, c.lead_id, c.customer_id);
+    await this.assertParent(actor, c.lead_id, c.customer_id, forWrite);
     return c;
   }
 }

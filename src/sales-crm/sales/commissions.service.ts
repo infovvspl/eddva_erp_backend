@@ -28,6 +28,7 @@ import {
   trim,
 } from '../common/crm-common';
 import { CrmCoreService } from '../common/crm-core.service';
+import type { CrmActor } from '../common/crm-actor';
 import { CrmNotificationService } from '../common/crm-notification.service';
 import {
   CommissionPlanLike,
@@ -393,6 +394,7 @@ export class CrmCommissionsService {
       inst,
       profiles.map((p) => p.eddva_user_id),
     );
+    await this.core.assertPeopleWritable(actor as CrmActor, profiles.map((p) => p.eddva_user_id));
     const generated: unknown[] = [];
     const skipped: Array<{
       user_id: string;
@@ -501,6 +503,7 @@ export class CrmCommissionsService {
   async approve(actor: CrmPlatformUser, dto: CommissionIdsDto) {
     const vis = await this.core.visibility(actor);
     const rows = await this.statementsFor(actor, dto.ids, vis);
+    await this.core.assertPeopleWritable(actor as CrmActor, rows.map((r) => r.user_id));
     const approved: number[] = [];
     const skipped: Array<{ commission_id: number; reason: string }> = [];
     for (const r of rows) {
@@ -553,6 +556,7 @@ export class CrmCommissionsService {
   async reopen(actor: CrmPlatformUser, dto: CommissionIdsDto) {
     const vis = await this.core.visibility(actor);
     const rows = await this.statementsFor(actor, dto.ids, vis);
+    await this.core.assertPeopleWritable(actor as CrmActor, rows.map((r) => r.user_id));
     const reopened: number[] = [];
     const skipped: Array<{ commission_id: number; reason: string }> = [];
     for (const r of rows) {
@@ -584,6 +588,7 @@ export class CrmCommissionsService {
   async pay(actor: CrmPlatformUser, dto: PayCommissionDto) {
     const vis = await this.core.visibility(actor);
     const rows = await this.statementsFor(actor, dto.ids, vis);
+    await this.core.assertPeopleWritable(actor as CrmActor, rows.map((r) => r.user_id));
     const paid: number[] = [];
     const skipped: Array<{ commission_id: number; reason: string }> = [];
     for (const r of rows) {

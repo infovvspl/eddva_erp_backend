@@ -40,6 +40,9 @@ import { buildMeta, parsePagination } from '../common/pagination.util';
 import { dayRange, localYmd, spanRange } from '../common/crm-time.util';
 import { CrmAuditService } from '../common/crm-audit.service';
 import { CrmLeadsService } from '../leads/leads.service';
+import type { CrmActor } from '../common/crm-actor';
+import { CrmScopeService } from '../common/crm-scope.service';
+import { CrmCustomersService } from '../leads/customers.service';
 
 export const TASK_TYPES = [
   'follow_up',
@@ -180,11 +183,13 @@ export class CrmTasksService {
     private readonly leads: CrmLeadsService,
     private readonly notifications: CrmNotificationService,
     private readonly audit: CrmAuditService,
+    private readonly scope: CrmScopeService,
+    private readonly customers: CrmCustomersService,
   ) {}
 
   // ── Reading ───────────────────────────────────────────────────────────────
 
-  private async loadTask(actor: CrmPlatformUser, id: number) {
+  private async loadTask(actor: CrmPlatformUser, id: number, forWrite = false) {
     const t = await this.prisma.crmTask.findFirst({
       where: { task_id: id, institute_id: actor.institute_id },
       include: TASK_INCLUDE,
@@ -199,7 +204,15 @@ export class CrmTasksService {
     ) {
       throw new NotFoundException(`Task #${id} not found`);
     }
+    // a task has no branch of its own: it follows its lead (else its customer). One of a closed branch can be read but not changed.
+    if (forWrite) await this.scope.assertWritable(actor as CrmActor, await this.branchOfTask(t));
     return t;
+  }
+
+  private async branchOfTask(t: { lead_id: number | null; customer_id: number | null }): Promise<number | null> {
+    if (t.lead_id) return (await this.prisma.crmLead.findUnique({ where: { lead_id: t.lead_id }, select: { branch_id: true } }))?.branch_id ?? null;
+    if (t.customer_id) return (await this.prisma.crmCustomer.findUnique({ where: { customer_id: t.customer_id }, select: { branch_id: true } }))?.branch_id ?? null;
+    return null;
   }
 
   async get(actor: CrmPlatformUser, id: number) {
@@ -383,7 +396,7 @@ export class CrmTasksService {
     }
     let lead: Awaited<ReturnType<CrmLeadsService['loadLead']>> | null = null;
     if (dto.lead_id) {
-      lead = await this.leads.loadLead(actor, dto.lead_id);
+      lead = await this.leads.loadLead(actor, dto.lead_id, undefined, true);
       if (lead.archived_at)
         throw new BusinessException('LEAD_ARCHIVED', 'This lead is archived');
       if (lead.status === 'lost') {
@@ -397,12 +410,8 @@ export class CrmTasksService {
     }
     const customerId = dto.customer_id ?? lead?.customer_id ?? null;
     if (dto.customer_id) {
-      const c = await this.prisma.crmCustomer.findFirst({
-        where: { customer_id: dto.customer_id, institute_id: inst },
-        select: { customer_id: true },
-      });
-      if (!c)
-        throw new NotFoundException(`Customer #${dto.customer_id} not found`);
+      // the customer must be one the caller may see (and change): another branch's customer is not found
+      await this.customers.loadCustomer(actor, dto.customer_id, true);
     }
     // Who does it: default the lead's owner, else the person creating it.
     const assigneeId =
@@ -410,10 +419,10 @@ export class CrmTasksService {
     let assigneeName = actor.user_name;
     if (assigneeId !== actor.eddva_user_id) {
       await this.access.assertPermission(actor, 'tasks', 'assign');
-      assigneeName = (await this.core.requireSalesperson(inst, assigneeId))
+      assigneeName = (await this.core.requireSalesperson(inst, assigneeId, actor as CrmActor))
         .user_name;
     } else if (!this.core.isAdmin(actor)) {
-      assigneeName = (await this.core.requireSalesperson(inst, assigneeId))
+      assigneeName = (await this.core.requireSalesperson(inst, assigneeId, actor as CrmActor))
         .user_name;
     }
     if (type === 'meeting' && !dto.allow_overlap) {
@@ -488,7 +497,7 @@ export class CrmTasksService {
   }
 
   async update(actor: CrmPlatformUser, id: number, dto: UpdateTaskDto) {
-    const t = await this.loadTask(actor, id);
+    const t = await this.loadTask(actor, id, true);
     this.assertPending(t);
     return this.prisma.crmTask.update({
       where: { task_id: id },
@@ -514,7 +523,7 @@ export class CrmTasksService {
   }
 
   async reschedule(actor: CrmPlatformUser, id: number, dto: RescheduleTaskDto) {
-    const t = await this.loadTask(actor, id);
+    const t = await this.loadTask(actor, id, true);
     this.assertPending(t);
     const dueAt = this.parseInstant(dto.due_at, 'due_at');
     const endAt = dto.end_at ? this.parseInstant(dto.end_at, 'end_at') : null;
@@ -571,11 +580,12 @@ export class CrmTasksService {
   }
 
   async reassign(actor: CrmPlatformUser, id: number, dto: ReassignTaskDto) {
-    const t = await this.loadTask(actor, id);
+    const t = await this.loadTask(actor, id, true);
     this.assertPending(t);
     const to = await this.core.requireSalesperson(
       actor.institute_id,
       dto.assigned_to,
+      actor as CrmActor,
     );
     if (to.eddva_user_id === t.assigned_to) {
       throw new BusinessException(
@@ -608,7 +618,7 @@ export class CrmTasksService {
   }
 
   async complete(actor: CrmPlatformUser, id: number, dto: CompleteTaskDto) {
-    const t = await this.loadTask(actor, id);
+    const t = await this.loadTask(actor, id, true);
     this.assertPending(t);
     if (
       dto.outcome &&
@@ -678,7 +688,7 @@ export class CrmTasksService {
             occurred_at: now,
             user_id: actor.eddva_user_id,
             user_name: actor.user_name,
-            branch_id: profile?.branch_id ?? null,
+            branch_id: (actor as CrmActor).platform ? await this.branchOfTask(t) : (profile?.branch_id ?? null),
           },
         });
       }
@@ -716,7 +726,7 @@ export class CrmTasksService {
   }
 
   async cancel(actor: CrmPlatformUser, id: number, dto: CancelTaskDto) {
-    const t = await this.loadTask(actor, id);
+    const t = await this.loadTask(actor, id, true);
     this.assertPending(t);
     await this.prisma.$transaction(async (tx) => {
       await tx.crmTask.update({
@@ -741,7 +751,7 @@ export class CrmTasksService {
 
   /** Push an overdue task up one level by hand (manager → administrators). */
   async escalate(actor: CrmPlatformUser, id: number) {
-    const t = await this.loadTask(actor, id);
+    const t = await this.loadTask(actor, id, true);
     this.assertPending(t);
     if (t.escalation_level >= 2) {
       throw new BusinessException(
