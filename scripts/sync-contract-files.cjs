@@ -1,19 +1,19 @@
-// Copies what the platform-token guard needs from the eddva-contracts repo into src/platform-auth/contract/, and records
-// the commit it copied from (CONTRACTS_VERSION). The ERP does not read ../eddva-contracts at run time (a container has no
+// Copies what the platform-token guard needs from the contracts/ folder of the eddva-platform repo into src/platform-auth/contract/, and records
+// the commit it copied from (CONTRACTS_VERSION). The ERP does not read ../eddva-platform/contracts at run time (a container has no
 // sibling checkout); it carries copies, and this script is how they are refreshed. Run it when the contract changes:
 //
-//     node scripts/sync-contract-files.cjs [path to the eddva-contracts checkout, default ../eddva-contracts]
+//     node scripts/sync-contract-files.cjs [path to the contracts/ folder of the eddva-platform checkout, default ../eddva-platform/contracts]
 //
 // It refuses to run if the contracts checkout has uncommitted changes, so the recorded commit is the truth.
 const fs = require('node:fs');
 const path = require('node:path');
 const { execSync } = require('node:child_process');
 
-const contracts = path.resolve(process.argv[2] || path.join(__dirname, '..', '..', 'eddva-contracts'));
+const contracts = path.resolve(process.argv[2] || path.join(__dirname, '..', '..', 'eddva-platform', 'contracts'));
 const out = path.join(__dirname, '..', 'src', 'platform-auth', 'contract');
-if (!fs.existsSync(path.join(contracts, 'permissions.yaml'))) throw new Error(`not an eddva-contracts checkout: ${contracts}`);
+if (!fs.existsSync(path.join(contracts, 'permissions.yaml'))) throw new Error(`not the contracts/ folder of the eddva-platform checkout: ${contracts}`);
 const sh = (cmd) => execSync(cmd, { cwd: contracts, encoding: 'utf8' }).trim();
-if (sh('git status --porcelain')) throw new Error('the contracts checkout has uncommitted changes; commit them first so CONTRACTS_VERSION is true');
+if (sh('git status --porcelain -- .')) throw new Error('the contracts folder has uncommitted changes; commit them first so CONTRACTS_VERSION is true');
 
 const yamlPath = path.join(contracts, 'node_modules', 'js-yaml');
 const yaml = require(fs.existsSync(yamlPath) ? yamlPath : 'js-yaml');
