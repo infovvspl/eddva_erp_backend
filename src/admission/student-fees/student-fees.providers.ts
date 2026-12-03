@@ -37,6 +37,7 @@ import {
   FeeReportsController,
   ParentAccountsController,
 } from './fee-operations.controllers';
+import { FeeStructureApprovalController, FeeStructureApprovalService } from './config/fee-structure-approval';
 
 /**
  * Student Fee Management, registered inside the Admission module (it relies on
@@ -47,6 +48,7 @@ export const STUDENT_FEE_CONTROLLERS: Type<unknown>[] = [
   FeeCategoriesController,
   InstallmentPlansController,
   StudentFeeStructuresController,
+  FeeStructureApprovalController,
   FeeSettingsController,
   FeeLedgerController,
   FeePaymentsController,
@@ -65,6 +67,7 @@ export const STUDENT_FEE_PROVIDERS: Provider[] = [
   FeeCategoriesService,
   InstallmentPlansService,
   StudentFeeStructuresService,
+  FeeStructureApprovalService,
   FeeLedgerService,
   FeePaymentsService,
   FeeConcessionsService,

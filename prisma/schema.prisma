@@ -6513,6 +6513,7 @@ enum AttendanceSource {
   qr
   system
   correction
+  gps
 }
 
 enum AttendanceApprovalStatus {
@@ -7293,6 +7294,18 @@ model StudentFeeStructure {
   @@unique([institute_id, session_id, scope_key, category_id])
   @@index([institute_id, session_id, is_active])
   @@map("student_fee_structures")
+}
+
+/// ERP_FEE_STRUCTURE_APPROVAL: the approval of one fee line, as it stood (no relation, so the line's table is untouched).
+model StudentFeeStructureApproval {
+  structure_id Int      @id
+  institute_id String
+  fingerprint  String
+  approved_by  String
+  approved_at  DateTime @default(now())
+
+  @@index([institute_id])
+  @@map("student_fee_structure_approvals")
 }
 
 /// A demand raised on one student. Immutable amount; changes are adjustments.
@@ -8446,4 +8459,52 @@ model CrmCallEvent {
   @@index([institute_id, started_at])
   @@index([institute_id, match_status])
   @@map("crm_call_events")
+}
+
+/// ERP_GPS_ATTENDANCE: where a branch is. No relation, so the branch table is untouched.
+model AttendanceGpsSite {
+  branch_id    Int      @id
+  institute_id String
+  latitude     Float
+  longitude    Float
+  radius_m     Int
+  is_active    Boolean  @default(true)
+  updated_at   DateTime @updatedAt
+
+  @@index([institute_id])
+  @@map("attendance_gps_sites")
+}
+
+/// One person's GPS check-in for one day (evidence; the day's attendance record is separate).
+model AttendanceGpsCheckin {
+  checkin_id    Int                  @id @default(autoincrement())
+  institute_id  String
+  user_ref      String
+  person_name   String
+  person_type   AttendancePersonType
+  student_id    Int?
+  employee_id   Int?
+  branch_id     Int
+  day           DateTime             @db.Date
+  status        String
+  check_in_at   DateTime
+  in_latitude   Float
+  in_longitude  Float
+  in_accuracy_m Int
+  in_distance_m Int
+  in_recorded   Boolean              @default(false)
+  check_out_at   DateTime?
+  out_latitude   Float?
+  out_longitude  Float?
+  out_accuracy_m Int?
+  out_distance_m Int?
+  out_recorded   Boolean   @default(false)
+  decided_by     String?
+  decided_at     DateTime?
+  decision_note  String?
+  created_at     DateTime  @default(now())
+
+  @@unique([institute_id, user_ref, day])
+  @@index([institute_id, branch_id, day])
+  @@map("attendance_gps_checkins")
 }

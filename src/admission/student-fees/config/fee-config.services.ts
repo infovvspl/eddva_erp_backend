@@ -6,6 +6,7 @@ import { AdmissionAuditService } from '../../common/admission-audit.service';
 import { AdmissionLookupService } from '../../common/admission-lookup.service';
 import { ADM_ENTITY } from '../../common/admission-entities';
 import { BusinessException } from '../../common/business-exception';
+import { feeStructureApprovalEnabled, lineFingerprint } from './fee-structure-approval';
 import { buildMeta, parsePagination } from '../../common/pagination.util';
 import { FeeLookupService } from '../common/fee-lookup.service';
 import { percentsSumTo100 } from '../common/fee-math.util';
@@ -436,6 +437,23 @@ export class StudentFeeStructuresService {
     await this.prisma.studentFeeStructure.delete({ where: { structure_id: id } });
     await this.audit.log(actor, { entityType: ADM_ENTITY.FEE_LINE, entityId: String(id), action: 'delete' });
     return { deleted: true };
+  }
+
+  /** ERP_FEE_STRUCTURE_APPROVAL: refuses while an active line of the year is not approved as it stands. */
+  async assertApproved(instituteId: string, sessionId: number): Promise<void> {
+    if (!feeStructureApprovalEnabled()) return;
+    const lines = await this.prisma.studentFeeStructure.findMany({
+      where: { institute_id: instituteId, session_id: sessionId, is_active: true, category: { is_active: true } },
+      include: { installment_plan: { select: { items: { select: { installment_no: true, percentage: true, due_date: true } } } } },
+    });
+    const approvals = await this.prisma.studentFeeStructureApproval.findMany({
+      where: { institute_id: instituteId, structure_id: { in: lines.map((l) => l.structure_id) } },
+    });
+    const approved = new Map(approvals.map((a) => [a.structure_id, a.fingerprint]));
+    const waiting = lines.filter((l) => approved.get(l.structure_id) !== lineFingerprint(l)).map((l) => l.structure_id);
+    if (waiting.length) {
+      throw new BusinessException('FEE_STRUCTURE_NOT_APPROVED', `${waiting.length} fee line(s) of this academic year await approval. Fees cannot be generated until they are approved.`, { structure_ids: waiting });
+    }
   }
 
   /** Active lines of a year, in the shape the resolver takes. */
