@@ -75,6 +75,8 @@ A test compares this list with the real route table, so a new exempt route needs
 - `GET /audit-logs` (AuditController)
 - `GET /erp-modules/enabled` (ErpModulesController)
 - `GET /` (AppController)
+- `POST /internal/lms/attendance-gps/punch` (LmsGpsController)
+- `POST /internal/lms/attendance-gps/read` (LmsGpsController)
 - `POST /internal/platform/tenants/:platformTenantId/owner-invite` (ErpOwnerInviteController)
 - `POST /internal/platform/tenants/:platformTenantId/staff-from-lms` (StaffFromLmsController)
 - `GET /internal/platform/tenants/:platformTenantId` (PlatformTenantsController)

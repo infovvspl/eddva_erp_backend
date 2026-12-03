@@ -82,6 +82,8 @@ export const OWN_BRANCH_LIST_MODELS: readonly string[] = [
   'StudentFeeStructure',
   'AttendanceBranch',
   'AttendanceClass',
+  'AttendanceGpsSite',
+  'AttendanceGpsCheckin',
   'AttendanceEmployee',
   'AttendanceBiometricDevice',
   'CrmBranch',

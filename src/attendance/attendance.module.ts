@@ -38,6 +38,8 @@ import { AttendanceDashboardService } from './dashboard/dashboard.service';
 import { AttendanceDashboardController } from './dashboard/dashboard.controller';
 
 import { AttendanceScheduler } from './scheduler/attendance.scheduler';
+import { GpsController, LmsGpsController, LmsGpsServiceKeyGuard } from './gps/gps-attendance.controller';
+import { GpsAttendanceService } from './gps/gps-attendance.service';
 
 /**
  * Attendance Management — a self-contained island, built the same way as every
@@ -73,6 +75,8 @@ import { AttendanceScheduler } from './scheduler/attendance.scheduler';
     BiometricAdminController,
     AttendanceReportsController,
     AttendanceDashboardController,
+    GpsController,
+    LmsGpsController,
   ],
   providers: [
     AttendanceAuditService,
@@ -94,6 +98,9 @@ import { AttendanceScheduler } from './scheduler/attendance.scheduler';
     AttendanceReportsService,
     AttendanceDashboardService,
     AttendanceScheduler,
+    // ERP_GPS_ATTENDANCE: every GPS route answers 404 while the flag is off
+    GpsAttendanceService,
+    LmsGpsServiceKeyGuard,
   ],
 })
 export class AttendanceModule {}
