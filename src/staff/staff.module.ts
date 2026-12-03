@@ -23,6 +23,7 @@ import { LeaveBalancesService } from './leave-balances/leave-balances.service';
 
 import { LeaveApplicationsController } from './leave-applications/leave-applications.controller';
 import { LeaveApplicationsService } from './leave-applications/leave-applications.service';
+import { LeaveAttendanceLinkService } from './leave-applications/leave-attendance-link.service';
 
 import { StaffNotificationsController } from './notifications/staff-notifications.controller';
 import { StaffNotificationService } from './notifications/staff-notification.service';
@@ -75,6 +76,7 @@ import { StaffSelfServiceGuard } from './self-service/staff-self-service.guard';
     LeaveTypesService,
     LeaveBalancesService,
     LeaveApplicationsService,
+    LeaveAttendanceLinkService,
     StaffNotificationService,
     StaffLmsSyncService,
     SalaryStructuresService,

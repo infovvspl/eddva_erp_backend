@@ -14,6 +14,7 @@ import { AttendancePlatformUser } from '../auth/attendance-auth.service';
 import type { AttActor } from '../common/att-actor';
 import { AttendanceScopeService } from '../common/attendance-scope.service';
 import { daysBetweenInclusive, toDateOnly } from '../common/attendance-time.util';
+import { LINK_PREFIX, leaveLinkEnabled } from '../../staff/leave-applications/leave-attendance-link.service';
 
 export class CreateLeaveDto {
   @ApiProperty({ enum: AttendancePersonType, example: 'student' })
@@ -91,6 +92,9 @@ export class LeavesService {
 
   async create(actor: AttActor, dto: CreateLeaveDto) {
     const isStudent = dto.person_type === 'student';
+    if (!isStudent && leaveLinkEnabled()) {
+      throw new BusinessException('LEAVE_IN_STAFF_HR', 'Employee leave is applied for and approved in Staff & HR.', undefined, 409);
+    }
     if (isStudent && (!dto.student_id || dto.employee_id)) throw new BadRequestException('A student leave needs student_id (and no employee_id)');
     if (!isStudent && (!dto.employee_id || dto.student_id)) throw new BadRequestException('An employee leave needs employee_id (and no student_id)');
 
@@ -241,6 +245,9 @@ export class LeavesService {
   async cancel(actor: AttActor, id: number) {
     const leave = await this.getOwned(actor, id);
     await this.scope.assertWritable(actor, this.branchOf(leave));
+    if (leaveLinkEnabled() && leave.decision_note?.startsWith(LINK_PREFIX)) {
+      throw new BusinessException('LEAVE_IN_STAFF_HR', 'This leave comes from Staff & HR: cancel it there.', undefined, 409);
+    }
     if (leave.status !== 'pending' && leave.status !== 'approved') {
       throw new BusinessException('LEAVE_NOT_CANCELLABLE', `Leave #${id} is already ${leave.status}`, undefined, 409);
     }
