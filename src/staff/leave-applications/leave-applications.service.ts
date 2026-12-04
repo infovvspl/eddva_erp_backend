@@ -1,4 +1,5 @@
-import { BadRequestException, HttpStatus, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, HttpStatus, Injectable, NotFoundException, Optional } from '@nestjs/common';
+import { LeaveAttendanceLinkService } from './leave-attendance-link.service';
 import { PrismaService } from '../../prisma/prisma.service';
 import { requireInstituteId } from '../../common/utils/require-institute.util';
 import { StaffAuditService } from '../common/staff-audit.service';
@@ -28,6 +29,7 @@ export class LeaveApplicationsService {
     private readonly audit: StaffAuditService,
     private readonly notifications: StaffNotificationService,
     private readonly branchGate: BranchWriteGate,
+    @Optional() private readonly attendance?: LeaveAttendanceLinkService,
   ) {}
 
   private async assertActiveStaff(instituteId: string, staffId: number, scope: Where = {}) {
@@ -236,6 +238,9 @@ export class LeaveApplicationsService {
       }),
     ]);
 
+    // ERP_LEAVE_LINK: the days show as leave in Attendance
+    if (application.staff) await this.attendance?.approved(institute_id, { ...application, staff: application.staff }, actor.eddva_user_id);
+
     await this.audit.log(actor, {
       entityType: STAFF_ENTITY.LEAVE_APPLICATION,
       entityId: String(id),
@@ -345,6 +350,7 @@ export class LeaveApplicationsService {
       where: { application_id: id },
       data: { status: 'cancelled', decided_by: actor.eddva_user_id, decided_at: new Date() },
     });
+    if (application.status === 'approved') await this.attendance?.cancelled(institute_id, id, actor.eddva_user_id);
 
     await this.audit.log(actor, {
       entityType: STAFF_ENTITY.LEAVE_APPLICATION,

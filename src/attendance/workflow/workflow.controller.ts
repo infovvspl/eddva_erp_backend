@@ -5,7 +5,7 @@ import { AttendancePermissionsGuard } from '../auth/attendance-permissions.guard
 import { RequirePermission } from '../auth/require-permissions.decorator';
 import { AttendanceUser } from '../auth/attendance-user.decorator';
 import type { AttendancePlatformUser } from '../auth/attendance-auth.service';
-import { CreateLeaveDto, DecideLeaveDto, LeavesService, QueryLeavesDto } from './leaves.service';
+import { CreateLeaveDto, DecideLeaveDto, LeaveCalendarDto, LeavesService, QueryLeavesDto } from './leaves.service';
 import { CorrectionsService, CreateCorrectionDto, DecideCorrectionDto, QueryCorrectionsDto } from './corrections.service';
 import { PlatformOrLegacyGuard } from '../../platform-auth/platform-or-legacy.guard';
 import { RequirePlatformPermission } from '../../platform-auth/require-platform-permission';
@@ -22,6 +22,14 @@ export class LeavesController {
   @RequirePlatformPermission('erp.attendance.leave.view', { scope: 'branch', anyBranch: true })
   list(@AttendanceUser() actor: AttendancePlatformUser, @Query() q: QueryLeavesDto) {
     return this.svc.list(actor, q);
+  }
+
+  @Get('calendar')
+  @RequirePermission({ resource: 'leaves', action: 'read' })
+  @RequirePlatformPermission('erp.attendance.leave.view', { scope: 'branch', anyBranch: true })
+  @ApiOperation({ summary: 'One month of leave, day by day (approved and pending)' })
+  calendar(@AttendanceUser() actor: AttendancePlatformUser, @Query() q: LeaveCalendarDto) {
+    return this.svc.calendar(actor, q);
   }
 
   @Post()

@@ -79,3 +79,11 @@ Approving a refund pays it out: first the unapplied part of the payment, then th
 * Payments made through the older `student-fees` module or the admission-fee (application) flow are separate ledgers.
 * Refunds are recorded in the fee ledger only; they are not posted to Accounts (collections are, as tuition income).
 * Razorpay webhooks are not used — a payment is recorded when the parent's browser returns and verifies it.
+
+## Fee structure approval (`ERP_FEE_STRUCTURE_APPROVAL`, off by default)
+
+With `ERP_FEE_STRUCTURE_APPROVAL=true`, fees cannot be generated for a year while any active fee line of that year awaits approval.
+`GET /api/admission/student-fees/structure-approvals?session_id=` lists the lines; `POST` with `{ "structure_ids": [...] }` approves them
+(permission `student_fee_structures` / `approve`; whoever added a line cannot approve it unless an institute admin). A changed amount, due
+date or instalment plan needs approval again. Turning the switch on means every existing line must be approved before the next generation.
+Needs migration `20261203120000_fee_structure_approval`.

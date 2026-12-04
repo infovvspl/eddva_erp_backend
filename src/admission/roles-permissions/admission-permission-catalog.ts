@@ -151,7 +151,7 @@ export const ADMISSION_RESOURCE_CATALOG: readonly ResourceDefinition[] = [
     name: 'Student Fee Structures',
     description:
       'Configure class-, branch- and student-wise fee structures and installment plans per academic year',
-    available_actions: ['read', 'create', 'update', 'delete'],
+    available_actions: ['read', 'create', 'update', 'delete', 'approve'],
   },
   {
     resource: 'fee_settings',

@@ -17,6 +17,7 @@ import { FeeLookupService, type FeeStudent } from '../common/fee-lookup.service'
 import { expandLine, pickEffectiveLines } from '../common/fee-structure-resolver';
 import { feeRecipients } from '../common/fee-recipients.util';
 import { StudentFeeStructuresService } from '../config/fee-config.services';
+import { feeStructureApprovalEnabled } from '../config/fee-structure-approval';
 import {
   AdjustChargeDto,
   CancelChargeDto,
@@ -243,6 +244,7 @@ export class FeeLedgerService {
     const intakeSession = dto.from_session_id ?? dto.session_id;
     if (dto.from_session_id) await this.admissionLookup.session(inst, dto.from_session_id);
 
+    if (feeStructureApprovalEnabled()) await this.structures.assertApproved(inst, dto.session_id);
     const lines = await this.structures.activeLines(inst, dto.session_id);
     if (lines.length === 0) {
       throw new BusinessException('NO_FEE_STRUCTURE', 'No active fee structure is configured for this academic year yet.', { session_id: dto.session_id });

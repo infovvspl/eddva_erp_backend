@@ -53,14 +53,14 @@ describe('routes with no authenticated user (skipped by the tenant check)', () =
   });
 
   it('every guard in use is one of the known kinds: a new kind forces a decision on whether it authenticates', () => {
-    const known = /(JwtGuard|PermissionsGuard|ViewOnlyGuard|DeviceGuard)$|^(JwtAuthGuard|StaffSelfServiceGuard|PlatformServiceKeyGuard|PlatformTokenGuard|SuperAdminGuard|PlatformOrLegacyGuardMixin_\d+)$/;
+    const known = /(JwtGuard|PermissionsGuard|ViewOnlyGuard|DeviceGuard)$|^(JwtAuthGuard|StaffSelfServiceGuard|PlatformServiceKeyGuard|LmsGpsServiceKeyGuard|PlatformTokenGuard|SuperAdminGuard|PlatformOrLegacyGuardMixin_\d+)$/;
     const unknown = [...new Set(routes.flatMap((r) => r.guards))].filter((g) => !known.test(g));
     expect(unknown).toEqual([]);
   });
 
   it('every route that a module auth guard protects is behind one of the 13 JWT guards or the core guard', () => {
     const authenticating = /(JwtGuard)$|^(JwtAuthGuard|PlatformTokenGuard|SuperAdminGuard|PlatformOrLegacyGuardMixin_\d+)$/;
-    const noAuthGuard = routes.filter((r) => r.guards.length > 0 && !r.guards.some((g) => authenticating.test(g)) && !r.guards.includes('PlatformServiceKeyGuard') && !r.guards.includes('BiometricDeviceGuard')); // a biometric device is authenticated by its own key, for its own institute only
+    const noAuthGuard = routes.filter((r) => r.guards.length > 0 && !r.guards.some((g) => authenticating.test(g)) && !r.guards.includes('PlatformServiceKeyGuard') && !r.guards.includes('BiometricDeviceGuard') && !r.guards.includes('LmsGpsServiceKeyGuard')); // the LMS, by its own key; the institute comes from the platform tenant it names, never from a signed-in user // a biometric device is authenticated by its own key, for its own institute only
     // Anything guarded but not by a JWT guard would carry no user for the tenant check to read.
     expect(noAuthGuard.map((r) => `${r.method} ${r.path} [${r.guards.join(', ')}]`)).toEqual([]);
   });
