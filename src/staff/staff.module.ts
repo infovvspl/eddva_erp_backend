@@ -44,6 +44,7 @@ import { DashboardService } from './dashboard/dashboard.service';
 
 import { StaffSelfServiceController } from './self-service/staff-self-service.controller';
 import { StaffSelfServiceGuard } from './self-service/staff-self-service.guard';
+import { StaffDocumentsController, StaffDocumentsService } from './directory/staff-documents';
 
 /**
  * Staff Management — a self-contained island, built the same way as every
@@ -60,6 +61,7 @@ import { StaffSelfServiceGuard } from './self-service/staff-self-service.guard';
     LeaveTypesController,
     LeaveBalancesController,
     LeaveApplicationsController,
+    StaffDocumentsController,
     StaffNotificationsController,
     LmsTeachersController,
     SalaryStructuresController,
@@ -77,6 +79,7 @@ import { StaffSelfServiceGuard } from './self-service/staff-self-service.guard';
     LeaveBalancesService,
     LeaveApplicationsService,
     LeaveAttendanceLinkService,
+    StaffDocumentsService,
     StaffNotificationService,
     StaffLmsSyncService,
     SalaryStructuresService,

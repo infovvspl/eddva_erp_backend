@@ -1,6 +1,6 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { AttendanceLeaveStatus, AttendancePersonType, Prisma } from '@prisma/client';
-import { IsDateString, IsEnum, IsIn, IsInt, IsOptional, IsString, MaxLength } from 'class-validator';
+import { IsDateString, IsEnum, IsIn, IsInt, IsOptional, IsString, MaxLength, Matches } from 'class-validator';
 import { Type } from 'class-transformer';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -56,6 +56,15 @@ export class DecideLeaveDto {
   @IsString()
   @MaxLength(300)
   note?: string;
+}
+
+export class LeaveCalendarDto {
+  @Matches(/^\d{4}-(0[1-9]|1[0-2])$/, { message: 'month must be YYYY-MM' })
+  month: string;
+
+  @IsOptional()
+  @IsIn(['student', 'employee'])
+  person_type?: 'student' | 'employee';
 }
 
 export class QueryLeavesDto {
@@ -180,6 +189,39 @@ export class LeavesService {
       this.prisma.attendanceLeave.count({ where }),
     ]);
     return { data: rows, pagination: buildMeta(total, page, limit) };
+  }
+
+  /** One month, day by day: who is on approved leave or waiting for a decision. Same reach as the list. */
+  async calendar(actor: AttActor, q: LeaveCalendarDto) {
+    const r = await this.scope.reachOf(actor);
+    const [year, month] = q.month.split('-').map(Number);
+    const first = new Date(Date.UTC(year, month - 1, 1));
+    const last = new Date(Date.UTC(year, month, 0));
+    const rows = await this.prisma.attendanceLeave.findMany({
+      where: {
+        AND: [this.scope.person(r)],
+        institute_id: actor.institute_id,
+        status: { in: ['approved', 'pending'] },
+        from_date: { lte: last },
+        to_date: { gte: first },
+        ...(q.person_type ? { person_type: q.person_type } : {}),
+      },
+      include: { student: { select: { name: true } }, employee: { select: { name: true } } },
+      orderBy: { from_date: 'asc' },
+      take: 2000,
+    });
+    const days = new Map<string, { leave_id: number; name: string; person_type: string; status: string; reason: string | null }[]>();
+    for (const leave of rows) {
+      for (let t = Math.max(leave.from_date.getTime(), first.getTime()); t <= Math.min(leave.to_date.getTime(), last.getTime()); t += 86_400_000) {
+        const day = new Date(t).toISOString().slice(0, 10);
+        if (!days.has(day)) days.set(day, []);
+        days.get(day)!.push({
+          leave_id: leave.leave_id, name: leave.student?.name ?? leave.employee?.name ?? 'Unknown',
+          person_type: leave.person_type, status: leave.status, reason: leave.reason,
+        });
+      }
+    }
+    return { month: q.month, days: [...days.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([date, entries]) => ({ date, entries })) };
   }
 
   /** A leave by id. On a platform sign-in a leave of a person in a branch the caller does not reach is not found. */

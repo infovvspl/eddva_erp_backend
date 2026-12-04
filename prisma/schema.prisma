@@ -8508,3 +8508,46 @@ model AttendanceGpsCheckin {
   @@index([institute_id, branch_id, day])
   @@map("attendance_gps_checkins")
 }
+
+/// The front desk's parcel and courier register.
+model FrontOfficeParcel {
+  parcel_id       Int       @id @default(autoincrement())
+  institute_id    String
+  branch_id       String?
+  direction       String
+  courier_name    String
+  tracking_number String?
+  sender_name     String
+  recipient_name  String
+  recipient_phone String?
+  description     String?
+  status          String
+  handed_to       String?
+  handled_at      DateTime?
+  created_by      String?
+  created_at      DateTime  @default(now())
+  updated_at      DateTime  @updatedAt
+
+  @@index([institute_id, status])
+  @@index([institute_id, branch_id])
+  @@map("front_office_parcels")
+}
+
+/// A document of one staff member. No relation, so the staff table is untouched.
+model StaffDocument {
+  document_id  Int       @id @default(autoincrement())
+  institute_id String
+  staff_id     Int
+  doc_type     String
+  title        String
+  file_name    String
+  file_path    String
+  mime_type    String
+  size_bytes   Int
+  expires_on   DateTime? @db.Date
+  uploaded_by  String?
+  created_at   DateTime  @default(now())
+
+  @@index([institute_id, staff_id])
+  @@map("staff_documents")
+}

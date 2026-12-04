@@ -33,6 +33,7 @@ export const MODEL_SCOPES = {
   FrontOfficeEnquiryFollowup: withoutOwner,
   FrontOfficeAppointment: withOwner,
   FrontOfficeComplaint: withOwner,
+  FrontOfficeParcel: withOwner,
   FrontOfficeComplaintUpdate: withoutOwner,
   FrontOfficeAttachment: withoutOwner,
   FrontOfficeNotification: withoutOwner,
