@@ -16,6 +16,8 @@ import { VisitorLogsService } from './visitors/visitor-logs.service';
 import { KioskController } from './kiosk/kiosk.controller';
 import { EnquiriesController } from './enquiries/enquiries.controller';
 import { EnquiriesService } from './enquiries/enquiries.service';
+import { FrontOfficeEnquiryEmailController } from './enquiries/enquiry-email.controller';
+import { ErpMailService } from '../common/mail/erp-mail.service';
 import { AppointmentsController } from './appointments/appointments.controller';
 import { AppointmentsService } from './appointments/appointments.service';
 import { ComplaintsController } from './complaints/complaints.controller';
@@ -30,6 +32,7 @@ import { CallLogsController, CallLogsService } from './calls/call-logs';
 @Module({
   imports: [FrontOfficeAuthModule, FrontOfficeRolesPermissionsModule],
   controllers: [
+    FrontOfficeEnquiryEmailController,
     FrontOfficeNotificationsController,
     DepartmentsController,
     EmployeesController,
@@ -45,6 +48,7 @@ import { CallLogsController, CallLogsService } from './calls/call-logs';
     DashboardController,
   ],
   providers: [
+    ErpMailService,
     FrontOfficeAccessService,
     FrontOfficeAuditService,
     FrontOfficeNotificationService,

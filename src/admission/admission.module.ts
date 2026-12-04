@@ -19,6 +19,8 @@ import { ApplicantsController } from './applicants/applicants.controller';
 import { ApplicantsService } from './applicants/applicants.service';
 import { EnquiriesController } from './enquiries/enquiries.controller';
 import { EnquiriesService } from './enquiries/enquiries.service';
+import { AdmissionEnquiryEmailController } from './enquiries/enquiry-email.controller';
+import { ErpMailService } from '../common/mail/erp-mail.service';
 import { ApplicationsController } from './applications/applications.controller';
 import { ApplicationsService } from './applications/applications.service';
 import { DocumentsController } from './documents/documents.controller';
@@ -68,6 +70,7 @@ import { STUDENT_FEE_CONTROLLERS, STUDENT_FEE_PROVIDERS } from './student-fees/s
 @Module({
   imports: [AdmissionAuthModule, AdmissionRolesPermissionsModule, AccountsCoreModule],
   controllers: [
+    AdmissionEnquiryEmailController,
     SessionsController,
     ProgramsController,
     ApplicantsController,
@@ -92,6 +95,7 @@ import { STUDENT_FEE_CONTROLLERS, STUDENT_FEE_PROVIDERS } from './student-fees/s
     ...STUDENT_FEE_CONTROLLERS,
   ],
   providers: [
+    ErpMailService,
     AdmissionAuditService,
     AdmissionLookupService,
     AdmissionScopeService,

@@ -40,6 +40,9 @@ import { AttendanceDashboardController } from './dashboard/dashboard.controller'
 import { AttendanceScheduler } from './scheduler/attendance.scheduler';
 import { GpsController, LmsGpsController, LmsGpsServiceKeyGuard } from './gps/gps-attendance.controller';
 import { GpsAttendanceService } from './gps/gps-attendance.service';
+import { ErpMailService } from '../common/mail/erp-mail.service';
+import { AbsenceEmailService } from './absence-email/absence-email.service';
+import { AbsenceEmailController } from './absence-email/absence-email.controller';
 
 /**
  * Attendance Management — a self-contained island, built the same way as every
@@ -77,6 +80,7 @@ import { GpsAttendanceService } from './gps/gps-attendance.service';
     AttendanceDashboardController,
     GpsController,
     LmsGpsController,
+    AbsenceEmailController,
   ],
   providers: [
     AttendanceAuditService,
@@ -101,6 +105,9 @@ import { GpsAttendanceService } from './gps/gps-attendance.service';
     // ERP_GPS_ATTENDANCE: every GPS route answers 404 while the flag is off
     GpsAttendanceService,
     LmsGpsServiceKeyGuard,
+    // ERP_ABSENCE_EMAIL: off by default
+    ErpMailService,
+    AbsenceEmailService,
   ],
 })
 export class AttendanceModule {}

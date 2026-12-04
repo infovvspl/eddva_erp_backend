@@ -8611,3 +8611,33 @@ model StaffTask {
   @@index([institute_id, assigned_by])
   @@map("staff_tasks")
 }
+
+/// ERP_ABSENCE_EMAIL: where a parent is emailed. Kept apart from the roster so nothing existing changes.
+model AttendanceGuardianEmail {
+  id           Int      @id @default(autoincrement())
+  institute_id String
+  student_id   Int      @unique
+  email        String
+  updated_by   String?
+  created_at   DateTime @default(now())
+  updated_at   DateTime @updatedAt
+
+  @@index([institute_id])
+  @@map("attendance_guardian_emails")
+}
+
+/// One absence email per student per day; the unique key is what stops a second one.
+model AttendanceAbsenceEmail {
+  id              Int       @id @default(autoincrement())
+  institute_id    String
+  student_id      Int
+  attendance_date DateTime  @db.Date
+  status          String
+  attempts        Int       @default(0)
+  sent_at         DateTime?
+  created_at      DateTime  @default(now())
+
+  @@unique([student_id, attendance_date])
+  @@index([institute_id, attendance_date])
+  @@map("attendance_absence_emails")
+}
