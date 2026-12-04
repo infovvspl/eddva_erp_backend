@@ -34,6 +34,7 @@ export const MODEL_SCOPES = {
   FrontOfficeAppointment: withOwner,
   FrontOfficeComplaint: withOwner,
   FrontOfficeParcel: withOwner,
+  FrontOfficeCallLog: withOwner,
   FrontOfficeComplaintUpdate: withoutOwner,
   FrontOfficeAttachment: withoutOwner,
   FrontOfficeNotification: withoutOwner,

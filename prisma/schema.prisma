@@ -8551,3 +8551,63 @@ model StaffDocument {
   @@index([institute_id, staff_id])
   @@map("staff_documents")
 }
+
+/// The front desk's call log.
+model FrontOfficeCallLog {
+  call_id          Int       @id @default(autoincrement())
+  institute_id     String
+  branch_id        String?
+  direction        String
+  status           String
+  contact_name     String
+  contact_phone    String
+  purpose          String?
+  notes            String?
+  call_at          DateTime
+  duration_seconds Int?
+  follow_up_on     DateTime? @db.Date
+  logged_by_name   String?
+  created_by       String?
+  created_at       DateTime  @default(now())
+  updated_at       DateTime  @updatedAt
+
+  @@index([institute_id, call_at])
+  @@index([institute_id, branch_id])
+  @@map("front_office_call_logs")
+}
+
+/// One person's report for one day, along the Staff directory's reporting line.
+model StaffDailyReport {
+  report_id      Int       @id @default(autoincrement())
+  institute_id   String
+  staff_id       Int
+  report_date    DateTime  @db.Date
+  summary        String
+  blockers       String?
+  submitted_at   DateTime  @default(now())
+  reviewed_by    Int?
+  reviewed_at    DateTime?
+  review_comment String?
+
+  @@unique([institute_id, staff_id, report_date])
+  @@map("staff_daily_reports")
+}
+
+/// A task a senior gives someone who reports to them.
+model StaffTask {
+  task_id      Int       @id @default(autoincrement())
+  institute_id String
+  assigned_to  Int
+  assigned_by  Int
+  title        String
+  details      String?
+  due_date     DateTime? @db.Date
+  status       String    @default("open")
+  completed_at DateTime?
+  created_at   DateTime  @default(now())
+  updated_at   DateTime  @updatedAt
+
+  @@index([institute_id, assigned_to, status])
+  @@index([institute_id, assigned_by])
+  @@map("staff_tasks")
+}

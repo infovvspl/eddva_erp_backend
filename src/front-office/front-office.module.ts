@@ -25,6 +25,7 @@ import { AttachmentsService } from './attachments/attachments.service';
 import { DashboardController } from './dashboard/dashboard.controller';
 import { DashboardService } from './dashboard/dashboard.service';
 import { ParcelsController, ParcelsService } from './parcels/parcels';
+import { CallLogsController, CallLogsService } from './calls/call-logs';
 
 @Module({
   imports: [FrontOfficeAuthModule, FrontOfficeRolesPermissionsModule],
@@ -39,6 +40,7 @@ import { ParcelsController, ParcelsService } from './parcels/parcels';
     AppointmentsController,
     ComplaintsController,
     ParcelsController,
+    CallLogsController,
     AttachmentsController,
     DashboardController,
   ],
@@ -54,6 +56,7 @@ import { ParcelsController, ParcelsService } from './parcels/parcels';
     AppointmentsService,
     ComplaintsService,
     ParcelsService,
+    CallLogsService,
     AttachmentsService,
     DashboardService,
   ],
