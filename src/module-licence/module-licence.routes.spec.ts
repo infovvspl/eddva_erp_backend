@@ -57,7 +57,8 @@ describe('the real route table and the module licence', () => {
     // 16 since 23 Nov 2026: + the owner invite (service key) and the ERP set-password page (one-time link); each one is listed in README.md.
     // The uncontracted modules (whole prefixes) are counted apart.
     const exempt = exemptAll.filter((x) => !UNCONTRACTED_PREFIXES.includes(prefixOf(x.r.path))).length;
-    expect(exempt).toBeLessThan(20);
+    // 4 Dec 2026, owner's decision: + the LMS branch figures (its own service key, totals only), so one more than before.
+    expect(exempt).toBeLessThan(21);
   });
 
   it('the platform-token sample route is exempt, and only the modules wired so far (Student fees, Staff / HR, Front Office, Admission, Accounts, Transport, Hostel, Attendance, Sales CRM) accept platform tokens (WP3d wires the rest, one module at a time)', () => {

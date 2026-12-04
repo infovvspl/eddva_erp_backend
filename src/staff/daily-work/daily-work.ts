@@ -179,11 +179,10 @@ export class DailyWorkService {
 }
 
 /**
- * A person's own work. There is no "my own work" permission in the contracts, and a Staff route takes a Staff/HR key: this uses
- * `erp.hr.leave.apply`, the HR module's "my own request" key. Office staff and branch and central admins hold it; the Teacher
- * role does NOT, so a teacher on the platform sign-in cannot use these until the contracts give them such a key.
+ * A person's own work: the contracts' `erp.hr.my_work.use` (teachers, staff, Centre Heads and central admins hold it). Every handler
+ * acts only on the signed-in person's own Staff record and the people who report to them, whatever the scope held.
  */
-const SELF = ['erp.hr.leave.apply', { scope: 'branch', anyBranch: true }] as const;
+const SELF = ['erp.hr.my_work.use', { anyBranch: true }] as const;
 
 @ApiTags('Staff / My work')
 @ApiBearerAuth()

@@ -7,6 +7,12 @@ export const PERMISSION_MODULES: Record<string, { module: string; scopes: string
       "all"
     ]
   },
+  "platform.module.manage": {
+    "module": "platform",
+    "scopes": [
+      "all"
+    ]
+  },
   "platform.role.manage": {
     "module": "platform",
     "scopes": [
@@ -476,6 +482,14 @@ export const PERMISSION_MODULES: Record<string, { module: string; scopes: string
   "erp.hr.leave.view": {
     "module": "erp.hr",
     "scopes": [
+      "branch",
+      "all"
+    ]
+  },
+  "erp.hr.my_work.use": {
+    "module": "erp.hr",
+    "scopes": [
+      "own",
       "branch",
       "all"
     ]

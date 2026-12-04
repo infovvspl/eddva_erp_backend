@@ -1,11 +1,11 @@
 # Where the files in this folder come from. COPIES of files in the eddva-contracts repo, refreshed with
 # scripts/sync-contract-files.cjs when the contract changes.
 source: eddva-contracts
-branch: feature/new-modules-platform-signin
-commit: 18ca2107371d7300c153f9915e9e925bea19b0a4
-short: 18ca210
-subject: teacher role: Attendance keys (mark attendance, class roster) in the branches they teach in
-copied: 2026-11-28
+branch: feature/bhagyasree-my-work-modules
+commit: a682c6d9e7a33e5a433d9820d517e4880bfebdb3
+short: a682c6d
+subject: feat: Owner module subscriptions and a "my work" permission
+copied: 2026-12-04
 files:
   permission-modules.ts: permissions.yaml, the module and the allowed scopes of every permission key
   authorize-vectors.json: token/authorize-vectors.json, the golden cases (authorize and lists)

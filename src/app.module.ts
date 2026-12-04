@@ -21,6 +21,7 @@ import { CrmModule } from './sales-crm/crm.module';
 import { AttendanceModule } from './attendance/attendance.module';
 import { StudentFeesModule } from './student-fees/student-fees.module';
 import { DashboardModule } from './dashboard/dashboard.module';
+import { BranchFiguresModule } from './branch-figures/branch-figures';
 import { ErpModulesModule } from './erp-modules/erp-modules.module';
 import { CoreUsersModule } from './core-users/core-users.module';
 import { TenancyModule } from './tenancy/tenancy.module';
@@ -56,6 +57,7 @@ import { backgroundJobModules } from './common/background-jobs';
     CrmModule,
     StudentFeesModule,
     DashboardModule,
+    BranchFiguresModule, // ERP_LMS_FIGURES, off by default
     ErpModulesModule,
     CoreUsersModule,
     TenancyModule,
